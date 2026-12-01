@@ -1310,6 +1310,12 @@ config CC_OPTIMIZE_FOR_PERFORMANCE
 	  with the "-O2" compiler flag for best performance and most
 	  helpful compile-time warnings.
 
+config CC_OPTIMIZE_FOR_PERFORMANCE_O3
+	bool "Optimize more for performance (-O3)"
+	help
+	  Build the kernel with "-O3" for aggressive loop vectorization,
+	  unrolling, and inlining.
+
 config CC_OPTIMIZE_FOR_SIZE
 	bool "Optimize for size"
 	help
@@ -1319,6 +1325,25 @@ config CC_OPTIMIZE_FOR_SIZE
 	  If unsure, say N.
 
 endchoice
+
+config MURU_CORTEX_A55
+	bool "Optimize codegen for ARM Cortex-A55 (ARMv8.2-A)"
+	depends on ARM64
+	help
+	  Target ARMv8.2-A with Cortex-A55 in-order pipeline scheduling
+	  (-march=armv8.2-a+lse -mcpu=cortex-a55 -mtune=cortex-a55).
+
+config MURU_POLLY
+	bool "Enable LLVM Polly loop optimizer"
+	depends on CC_IS_CLANG
+	help
+	  Enable LLVM Polly polyhedral loop optimizations during compilation.
+
+config MURU_PERF
+	bool "Muru max performance scheduler and governor tuning"
+	help
+	  Enable aggressive scheduler and schedutil rate-limit defaults
+	  for maximum interactive and sustained throughput.
 
 config HAVE_LD_DEAD_CODE_DATA_ELIMINATION
 	bool
