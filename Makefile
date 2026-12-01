@@ -899,7 +899,6 @@ lto-clang-flags += -fvisibility=default $(call cc-option, -fsplit-lto-unit)
 
 # Muru tuned Clang LTO linker optimization flags
 LD_FLAGS_LTO_CLANG := $(call ld-option,--lto-O3)
-LDFLAGS_vmlinux += $(call ld-option,--icf=safe)
 ifdef CONFIG_THINLTO
 LD_FLAGS_LTO_CLANG += -mllvm -import-instr-limit=40
 endif
