@@ -1030,6 +1030,10 @@ EXPORT_SYMBOL(pagevec_lookup_range_nr_tag);
  */
 void __init swap_setup(void)
 {
+#ifdef CONFIG_MURU_CORTEX_A55
+	/* zRAM is random-access RAM; avoid decompressing 7 extra pages per fault */
+	page_cluster = 0;
+#else
 	unsigned long megs = totalram_pages >> (20 - PAGE_SHIFT);
 
 	/* Use a smaller cluster for small-memory machines */
@@ -1037,6 +1041,7 @@ void __init swap_setup(void)
 		page_cluster = 2;
 	else
 		page_cluster = 3;
+#endif
 	/*
 	 * Right now other parts of the system means that we
 	 * _really_ don't want to cluster much more

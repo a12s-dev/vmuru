@@ -243,6 +243,11 @@ static void read_from_dt(void)
 	gpexbe_devicetree_read_string("governor", &dt_info.governor);
 	gpexbe_devicetree_read_u32("gpu_dvfs_bl_config_clock", &dt_info.gpu_dvfs_bl_config_clock);
 	gpexbe_devicetree_read_u32("gpu_dvfs_polling_time", &dt_info.gpu_dvfs_polling_time);
+#ifdef CONFIG_MURU_CORTEX_A55
+	/* Match 60Hz frame period (16ms) for 2x faster GPU ramp-up and idle ramp-down */
+	if (dt_info.gpu_dvfs_polling_time > 16)
+		dt_info.gpu_dvfs_polling_time = 16;
+#endif
 
 	/* IFPO */
 	gpexbe_devicetree_read_u32("gpu_inter_frame_pm", &dt_info.gpu_inter_frame_pm);
