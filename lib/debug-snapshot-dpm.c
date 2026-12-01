@@ -14,6 +14,7 @@
  */
 
 #include <linux/kernel.h>
+#include <asm/esr.h>
 #include <linux/version.h>
 #include <linux/io.h>
 #include <linux/device.h>
