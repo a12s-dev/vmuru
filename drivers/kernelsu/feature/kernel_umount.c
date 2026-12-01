@@ -109,11 +109,11 @@ static void umount_tw_func(struct callback_head *cb)
 	uid_t target_uid = current_uid().val;
 #endif
 	const struct cred *saved = override_creds(ksu_cred);
-    struct mount_entry *entry;
-
 #ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
 	susfs_try_umount(target_uid);
 #endif
+
+    struct mount_entry *entry;
     down_read(&mount_list_lock);
     list_for_each_entry(entry, &mount_list, list) {
         pr_info("%s: unmounting: %s flags: 0x%x\n", __func__, entry->umountable, entry->flags);
