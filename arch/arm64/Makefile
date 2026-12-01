@@ -38,7 +38,12 @@ lseinstr := $(call as-instr,.arch_extension lse,-DCONFIG_AS_LSE=1)
 ifeq ($(CONFIG_ARM64_LSE_ATOMICS),y)
   ifeq ($(cc-name),clang)
 lseinstr := -DCONFIG_AS_LSE=1
+ifeq ($(CONFIG_MURU_CORTEX_A55),y)
+KBUILD_CFLAGS += -march=armv8.2-a+lse -mcpu=cortex-a55 -mtune=cortex-a55
+KBUILD_AFLAGS += -march=armv8.2-a+lse
+else
 KBUILD_CFLAGS += -march=armv8-a+lse
+endif
   endif
 endif
 

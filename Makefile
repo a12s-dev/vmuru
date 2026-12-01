@@ -722,10 +722,21 @@ KBUILD_CFLAGS	+= $(call cc-disable-warning, format-overflow)
 KBUILD_CFLAGS	+= $(call cc-disable-warning, int-in-bool-context)
 KBUILD_CFLAGS	+= $(call cc-disable-warning, address-of-packed-member)
 
-ifdef CONFIG_CC_OPTIMIZE_FOR_SIZE
+ifdef CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE_O3
+KBUILD_CFLAGS   += -O3
+else ifdef CONFIG_CC_OPTIMIZE_FOR_SIZE
 KBUILD_CFLAGS   += -Os
 else
 KBUILD_CFLAGS   += -O2
+endif
+
+ifdef CONFIG_MURU_POLLY
+KBUILD_CFLAGS   += $(call cc-option,-mllvm -polly) \
+                   $(call cc-option,-mllvm -polly-run-dce) \
+                   $(call cc-option,-mllvm -polly-run-inliner) \
+                   $(call cc-option,-mllvm -polly-ast-use-context) \
+                   $(call cc-option,-mllvm -polly-detect-keep-going) \
+                   $(call cc-option,-mllvm -polly-vectorizer=stripmine)
 endif
 
 # Tell gcc to never replace conditional load with a non-conditional one
@@ -886,8 +897,11 @@ lto-clang-flags	:= -flto
 endif
 lto-clang-flags += -fvisibility=default $(call cc-option, -fsplit-lto-unit)
 
-# Limit inlining across translation units to reduce binary size
-LD_FLAGS_LTO_CLANG := -mllvm -import-instr-limit=5
+# Muru tuned Clang LTO linker optimization flags
+LD_FLAGS_LTO_CLANG := $(call ld-option,--lto-O3) $(call ld-option,--icf=safe)
+ifdef CONFIG_THINLTO
+LD_FLAGS_LTO_CLANG += -mllvm -import-instr-limit=40
+endif
 
 KBUILD_LDFLAGS += $(LD_FLAGS_LTO_CLANG)
 KBUILD_LDFLAGS_MODULE += $(LD_FLAGS_LTO_CLANG)
