@@ -1293,7 +1293,9 @@ static int exynos_map_dt_data(struct platform_device *pdev)
 		data->tmu_initialize = exynos98X0_tmu_initialize;
 		data->tmu_control = exynos98X0_tmu_control;
 		data->tmu_read = exynos98X0_tmu_read;
+#ifdef CONFIG_THERMAL_EMULATION
 		data->tmu_set_emulation = exynos98X0_tmu_set_emulation;
+#endif
 		data->tmu_clear_irqs = exynos98X0_tmu_clear_irqs;
 		data->ntrip = 8;
 		break;

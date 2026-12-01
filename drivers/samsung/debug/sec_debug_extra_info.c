@@ -12,6 +12,7 @@
  */
 
 #include <linux/kernel.h>
+#include <asm/esr.h>
 #include <linux/string.h>
 #include <linux/sched.h>
 #include <linux/proc_fs.h>
