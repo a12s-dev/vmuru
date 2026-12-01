@@ -15,6 +15,9 @@
 
 #include "feature/kernel_umount.h"
 #include "klog.h" // IWYU pragma: keep
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+#include <linux/susfs.h>
+#endif
 #include "policy/allowlist.h"
 #include "selinux/selinux.h"
 #include "policy/feature.h"
@@ -48,7 +51,7 @@ static const struct ksu_feature_handler kernel_umount_handler = {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) ||                           \
 	defined(KSU_HAS_PATH_UMOUNT)
 extern int path_umount(struct path *path, int flags);
-static void ksu_umount_mnt(const char *mnt, struct path *path, int flags)
+void ksu_umount_mnt(const char *mnt, struct path *path, int flags)
 {
 	int err = path_umount(path, flags);
 	if (err) {
@@ -102,9 +105,15 @@ struct umount_tw {
 static void umount_tw_func(struct callback_head *cb)
 {
 	struct umount_tw *tw = container_of(cb, struct umount_tw, cb);
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+	uid_t target_uid = current_uid().val;
+#endif
 	const struct cred *saved = override_creds(ksu_cred);
-
     struct mount_entry *entry;
+
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+	susfs_try_umount(target_uid);
+#endif
     down_read(&mount_list_lock);
     list_for_each_entry(entry, &mount_list, list) {
         pr_info("%s: unmounting: %s flags: 0x%x\n", __func__, entry->umountable, entry->flags);

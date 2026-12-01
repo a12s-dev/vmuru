@@ -15,6 +15,9 @@
 #include "policy/allowlist.h"
 #include "hook/setuid_hook.h"
 #include "klog.h" // IWYU pragma: keep
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 #include "manager/manager_identity.h"
 #include "infra/seccomp_cache.h"
 #include "supercall/supercall.h"
@@ -67,6 +70,11 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
 #endif
     }
 
+#ifdef CONFIG_KSU_SUSFS
+    if (!ksu_is_allow_uid_for_current(new_uid) && new_uid >= 10000) {
+        current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+    }
+#endif
     // Handle kernel umount
     ksu_handle_umount(old_uid, new_uid);
 
