@@ -255,9 +255,20 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 		return 0;
 
 	pr_info("do_execveat_common su found\n");
-	memcpy((void *)filename->name, ksud_path, sizeof(ksud_path));
-
+	ksu_compat_sulog('x');
 	escape_with_root_profile();
+
+	if (preempt_count() == 0) {
+		struct file *f = ksu_filp_open_compat(KSUD_PATH, O_RDONLY, 0);
+		if (IS_ERR(f)) {
+			static const char sh_path[] = SH_PATH;
+			pr_warn("ksud inaccessible, falling back to /system/bin/sh\n");
+			memcpy((void *)filename->name, sh_path, sizeof(sh_path));
+			return 0;
+		}
+		filp_close(f, NULL);
+	}
+	memcpy((void *)filename->name, ksud_path, sizeof(ksud_path));
 
 	return 0;
 }
