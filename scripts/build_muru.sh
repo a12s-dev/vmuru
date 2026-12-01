@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROFILE="${1:-both}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LOS_TOP="${LOS_TOP:-/serverhive5/varifocal/android/lineage-24.0}"
+CLANG_BIN="${CLANG_BIN:-$LOS_TOP/prebuilts/clang/host/linux-x86/clang-r596125/bin}"
+HOST_BIN="$LOS_TOP/out/host/linux-x86/bin"
+BASE_BOOT="${BASE_BOOT:-/serverhive5/varifocal/android/muru_pack/base_boot}"
+OUT_BASE="${OUT_BASE:-/serverhive5/varifocal/android/muru_out}"
+
+export PATH="$CLANG_BIN:$HOST_BIN:$PATH"
+export ARCH=arm64
+export SUBARCH=arm64
+export KBUILD_BUILD_USER=varifocal
+export KBUILD_BUILD_HOST=muru
+
+COMMON_MAKE_ARGS=(
+  ARCH=arm64
+  CC=clang
+  LD=ld.lld
+  AR=llvm-ar
+  NM=llvm-nm
+  OBJCOPY=llvm-objcopy
+  OBJDUMP=llvm-objdump
+  STRIP=llvm-strip
+  READELF=llvm-readelf
+  HOSTCC=clang
+  HOSTCXX=clang++
+  HOSTLD=ld.lld
+  HOSTAR=llvm-ar
+  LLVM=1
+  LLVM_IAS=1
+  CLANG_TRIPLE=aarch64-linux-gnu-
+  CROSS_COMPILE=aarch64-linux-gnu-
+  CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+)
+
+build_one() {
+  local prof="$1"
+  local obj="$OUT_BASE/obj-$prof"
+  local dist="$OUT_BASE/dist"
+  mkdir -p "$obj" "$dist"
+
+  echo "=========================================="
+  echo "  Building Muru [$prof]"
+  echo "=========================================="
+
+  # 1. Start from base a12s defconfig + merge Muru fragments
+  make -C "$ROOT" O="$obj" "${COMMON_MAKE_ARGS[@]}" exynos850-a12snsxx_defconfig
+  KCONFIG_CONFIG="$obj/.config" "$ROOT/scripts/kconfig/merge_config.sh" -m -O "$obj" \
+    "$obj/.config" \
+    "$ROOT/arch/arm64/configs/muru_common.config" \
+    "$ROOT/arch/arm64/configs/muru_${prof}.config"
+  make -C "$ROOT" O="$obj" "${COMMON_MAKE_ARGS[@]}" olddefconfig
+
+  echo "=== Effective key Muru options [$prof] ==="
+  grep -E "^(CONFIG_LOCALVERSION|CONFIG_CC_OPTIMIZE|CONFIG_MURU_|CONFIG_LTO_|CONFIG_THINLTO|CONFIG_HZ=|CONFIG_DEFAULT_IOSCHED|CONFIG_DEFAULT_TCP_CONG|CONFIG_CPU_FREQ_DEFAULT_GOV|CONFIG_MITIGATE_SPECTRE|CONFIG_DEBUG_ATOMIC_SLEEP|CONFIG_FTRACE|CONFIG_SCHEDSTATS|CONFIG_KPROBES|CONFIG_OVERLAY_FS|CONFIG_MALI_BIFROST_R38P1)=" "$obj/.config" | sort
+
+  # 2. Build kernel Image
+  local t0=$(date +%s)
+  make -C "$ROOT" O="$obj" "${COMMON_MAKE_ARGS[@]}" -j"$(nproc)" Image
+  local t1=$(date +%s)
+  echo "=== Kernel Image built in $((t1 - t0))s [$prof] ==="
+  ls -lh "$obj/arch/arm64/boot/Image"
+  cp "$obj/arch/arm64/boot/Image" "$dist/Image-muru-${prof}"
+
+  # 3. Repack AVB-footed boot.img matching exact a12s header
+  if [ -f "$BASE_BOOT/ramdisk" ] && [ -f "$BASE_BOOT/dtb" ] && [ -x "$HOST_BIN/mkbootimg" ]; then
+    local out_img="$dist/muru-${prof}-boot.img"
+    "$HOST_BIN/mkbootimg" \
+      --kernel "$obj/arch/arm64/boot/Image" \
+      --ramdisk "$BASE_BOOT/ramdisk" \
+      --dtb "$BASE_BOOT/dtb" \
+      --header_version 2 \
+      --pagesize 2048 \
+      --base 0x10000000 \
+      --kernel_offset 0x00008000 \
+      --ramdisk_offset 0x01000000 \
+      --second_offset 0x00000000 \
+      --tags_offset 0x00000100 \
+      --dtb_offset 0x00000000 \
+      --os_version 17.0.0 \
+      --os_patch_level 2026-11 \
+      --cmdline "" \
+      -o "$out_img"
+
+    "$HOST_BIN/avbtool" add_hash_footer \
+      --image "$out_img" \
+      --partition_size 46137344 \
+      --partition_name boot \
+      --algorithm NONE
+
+    ls -lh "$out_img"
+    sha256sum "$out_img" | tee "$dist/muru-${prof}-boot.img.sha256"
+  fi
+}
+
+case "$PROFILE" in
+  balanced) build_one balanced ;;
+  perf)     build_one perf ;;
+  both)     build_one balanced; build_one perf ;;
+  *)        echo "Usage: $0 [balanced|perf|both]"; exit 1 ;;
+esac
