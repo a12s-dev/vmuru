@@ -3,10 +3,27 @@ set -euo pipefail
 
 PROFILE="${1:-both}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LOS_TOP="${LOS_TOP:-/serverhive5/varifocal/android/lineage-24.0}"
-CLANG_BIN="${CLANG_BIN:-$LOS_TOP/prebuilts/clang/host/linux-x86/clang-r596125/bin}"
-HOST_BIN="$LOS_TOP/out/host/linux-x86/bin"
-BASE_BOOT="${BASE_BOOT:-/serverhive5/varifocal/android/muru_pack/base_boot}"
+if [ -z "${LOS_TOP:-}" ]; then
+  if [ -d /serverhive5/varifocal/android/evolution/prebuilts/clang ]; then
+    LOS_TOP=/serverhive5/varifocal/android/evolution
+  else
+    LOS_TOP=/serverhive5/varifocal/android/lineage-24.0
+  fi
+fi
+if [ -z "${CLANG_BIN:-}" ]; then
+  CLANG_BIN="$(ls -d "$LOS_TOP"/prebuilts/clang/host/linux-x86/clang-r*/bin 2>/dev/null | sort -V | tail -n1)"
+fi
+HOST_BIN="${HOST_BIN:-$LOS_TOP/out/host/linux-x86/bin}"
+ROM="${ROM:-los}"
+if [ "$ROM" = "evox" ]; then
+  BASE_BOOT="${BASE_BOOT:-/serverhive5/varifocal/android/muru_pack/base_boot_evox}"
+  BOOT_CMDLINE="${BOOT_CMDLINE:-buildvariant=userdebug}"
+  IMG_SUFFIX="-evox"
+else
+  BASE_BOOT="${BASE_BOOT:-/serverhive5/varifocal/android/muru_pack/base_boot}"
+  BOOT_CMDLINE="${BOOT_CMDLINE:-}"
+  IMG_SUFFIX=""
+fi
 OUT_BASE="${OUT_BASE:-/serverhive5/varifocal/android/muru_out}"
 
 export PATH="$CLANG_BIN:$HOST_BIN:$PATH"
@@ -71,7 +88,7 @@ build_one() {
 
   # 3. Repack AVB-footed boot.img matching exact a12s header
   if [ -f "$BASE_BOOT/ramdisk" ] && [ -f "$BASE_BOOT/dtb" ] && [ -x "$HOST_BIN/mkbootimg" ]; then
-    local out_img="$dist/muru-${prof}-boot.img"
+    local out_img="$dist/muru-${prof}${IMG_SUFFIX}-boot.img"
     "$HOST_BIN/mkbootimg" \
       --kernel "$obj/arch/arm64/boot/Image" \
       --ramdisk "$BASE_BOOT/ramdisk" \
@@ -86,7 +103,7 @@ build_one() {
       --dtb_offset 0x00000000 \
       --os_version 17.0.0 \
       --os_patch_level 2026-11 \
-      --cmdline "" \
+      --cmdline "$BOOT_CMDLINE" \
       -o "$out_img"
 
     "$HOST_BIN/avbtool" add_hash_footer \
@@ -96,7 +113,7 @@ build_one() {
       --algorithm NONE
 
     ls -lh "$out_img"
-    sha256sum "$out_img" | tee "$dist/muru-${prof}-boot.img.sha256"
+    sha256sum "$out_img" | tee "${out_img}.sha256"
   fi
 }
 
