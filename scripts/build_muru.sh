@@ -33,7 +33,12 @@ export PATH="$CLANG_BIN:$HOST_BIN:$PATH"
 export ARCH=arm64
 export SUBARCH=arm64
 export KBUILD_BUILD_USER=varifocal
-export KBUILD_BUILD_HOST=muru
+export KBUILD_BUILD_HOST=vmuru
+
+# Visible Vmuru brand: Vmuru-<kernel-version>-<short-commit>
+KERNEL_VERSION_STR="$(sed -n 's/^VERSION = //p;s/^PATCHLEVEL = //p;s/^SUBLEVEL = //p' "$ROOT/Makefile" | paste -sd.)"
+BRAND_COMMIT="$(git -C "$ROOT" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
+BRAND="Vmuru-${KERNEL_VERSION_STR}-${BRAND_COMMIT}"
 
 export LD_LIBRARY_PATH="$CLANG_BIN/../lib64:${LD_LIBRARY_PATH:-}"
 
@@ -67,10 +72,10 @@ build_one() {
   mkdir -p "$obj" "$dist"
 
   echo "=========================================="
-  echo "  Building Muru [$prof]"
+  echo "  Building ${BRAND} [$prof]"
   echo "=========================================="
 
-  # 1. Start from base a12s defconfig + merge Muru fragments
+  # 1. Start from base a12s defconfig + merge Vmuru fragments
   make -C "$ROOT" O="$obj" "${COMMON_MAKE_ARGS[@]}" exynos850-a12snsxx_defconfig
   KCONFIG_CONFIG="$obj/.config" "$ROOT/scripts/kconfig/merge_config.sh" -m -O "$obj" \
     "$obj/.config" \
@@ -78,7 +83,7 @@ build_one() {
     "$ROOT/arch/arm64/configs/muru_${prof}.config"
   make -C "$ROOT" O="$obj" "${COMMON_MAKE_ARGS[@]}" olddefconfig
 
-  echo "=== Effective key Muru options [$prof] ==="
+  echo "=== Effective key Vmuru options [$prof] ==="
   grep -E "^(CONFIG_LOCALVERSION|CONFIG_CC_OPTIMIZE|CONFIG_MURU_|CONFIG_LTO_|CONFIG_THINLTO|CONFIG_HZ=|CONFIG_DEFAULT_IOSCHED|CONFIG_DEFAULT_TCP_CONG|CONFIG_CPU_FREQ_DEFAULT_GOV|CONFIG_MITIGATE_SPECTRE|CONFIG_DEBUG_ATOMIC_SLEEP|CONFIG_FTRACE|CONFIG_SCHEDSTATS|CONFIG_KPROBES|CONFIG_OVERLAY_FS|CONFIG_MALI_BIFROST_R38P1)=" "$obj/.config" | sort
 
   # 2. Build kernel Image
@@ -87,11 +92,11 @@ build_one() {
   local t1=$(date +%s)
   echo "=== Kernel Image built in $((t1 - t0))s [$prof] ==="
   ls -lh "$obj/arch/arm64/boot/Image"
-  cp "$obj/arch/arm64/boot/Image" "$dist/Image-muru-${prof}"
+  cp "$obj/arch/arm64/boot/Image" "$dist/Image-${BRAND}-${prof}"
 
   # 3. Repack AVB-footed boot.img matching exact a12s header
   if [ -f "$BASE_BOOT/ramdisk" ] && [ -f "$BASE_BOOT/dtb" ] && [ -x "$HOST_BIN/mkbootimg" ]; then
-    local out_img="$dist/muru-${prof}${IMG_SUFFIX}-boot.img"
+    local out_img="$dist/${BRAND}-${prof}${IMG_SUFFIX}-boot.img"
     "$HOST_BIN/mkbootimg" \
       --kernel "$obj/arch/arm64/boot/Image" \
       --ramdisk "$BASE_BOOT/ramdisk" \
