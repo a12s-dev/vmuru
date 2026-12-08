@@ -139,8 +139,9 @@ for prof in $PROFILES; do
     rm -rf "$ak/.git"
     cp "$obj/arch/arm64/boot/Image" "$ak/Image"
     cp "$dtb_img" "$ak/dtb"
+    [ -f "$ROOT/ci/banner" ] && cp "$ROOT/ci/banner" "$ak/banner"
     sed -i "s|^kernel.string=.*|kernel.string=${BRAND} (${prof}) by varifocal|" "$ak/anykernel.sh"
-    ( cd "$ak" && zip -qr9 "$DIST/${BRAND}-${prof}-AnyKernel3.zip" . )
+    ( cd "$ak" && zip -qr9 "$DIST/${BRAND}-${prof}-a12s.zip" . )
   else
     echo "WARNING: AnyKernel3 template not found at $AK_TMPL — skipping zip"
   fi
