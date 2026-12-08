@@ -46,6 +46,13 @@ jobs:
           repository: osm0sis/AnyKernel3
           path: AnyKernel3
 
+      - name: Clone AnyKernel3 arm64-tools
+        uses: actions/checkout@v4
+        with:
+          repository: osm0sis/AnyKernel3
+          ref: arm64-tools
+          path: AnyKernel3-arm64
+
       - name: Build kernel and pack AnyKernel3 zip(s)
         id: build
         run: |
@@ -97,6 +104,8 @@ jobs:
             rm -rf "$ak"
             cp -r AnyKernel3 "$ak"
             rm -rf "$ak/.git"
+            cp -f AnyKernel3-arm64/* "$ak/tools/"
+            rm -rf "$ak/tools/.git"
             cp "$obj/arch/arm64/boot/Image" "$ak/Image"
 
             cat > "$ak/anykernel.sh" << 'AK_EOF'
