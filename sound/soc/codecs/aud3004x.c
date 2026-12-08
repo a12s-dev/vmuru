@@ -1199,17 +1199,38 @@ static SOC_ENUM_SINGLE_DECL(aud3004x_ldet_vth_enum, AUD3004X_C1_ACTR_JD2,
  * All the data goes into aud3004x_snd_controls.
  * All path inter-connections goes into aud3004x_dapm_routes
  */
+static int mic_gain_boost_db = 4;
+module_param(mic_gain_boost_db, int, 0644);
+MODULE_PARM_DESC(mic_gain_boost_db, "ADC mic digital gain boost in dB (0-12)");
+
+static int aud3004x_put_adc_vol(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct soc_mixer_control *mc =
+		(struct soc_mixer_control *)kcontrol->private_value;
+	struct snd_ctl_elem_value boosted = *ucontrol;
+	int boost_steps = clamp(mic_gain_boost_db, 0, 12) * 2; /* 0.5 dB/step */
+	int val = boosted.value.integer.value[0] + boost_steps;
+
+	boosted.value.integer.value[0] = clamp_t(int, val, 0, mc->max);
+	return snd_soc_put_volsw(kcontrol, &boosted);
+}
+
 static const struct snd_kcontrol_new aud3004x_snd_controls[] = {
 	/*
 	 * ADC(Tx) path control
 	 */
-	SOC_SINGLE_TLV("ADC Left Gain", AUD3004X_34_AD_VOLL,
+	SOC_SINGLE_EXT_TLV("ADC Left Gain", AUD3004X_34_AD_VOLL,
 			DVOL_ADC_SHIFT,
-			ADC_DVOL_MAXNUM, 1, aud3004x_dvol_adc_tlv),
+			ADC_DVOL_MAXNUM, 1,
+			snd_soc_get_volsw, aud3004x_put_adc_vol,
+			aud3004x_dvol_adc_tlv),
 
-	SOC_SINGLE_TLV("ADC Right Gain", AUD3004X_35_AD_VOLR,
+	SOC_SINGLE_EXT_TLV("ADC Right Gain", AUD3004X_35_AD_VOLR,
 			DVOL_ADC_SHIFT,
-			ADC_DVOL_MAXNUM, 1, aud3004x_dvol_adc_tlv),
+			ADC_DVOL_MAXNUM, 1,
+			snd_soc_get_volsw, aud3004x_put_adc_vol,
+			aud3004x_dvol_adc_tlv),
 
 	SOC_SINGLE_TLV("DMIC Gain PRE", AUD3004X_32_ADC3,
 			DMIC_GAIN_PRE_SHIFT,

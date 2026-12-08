@@ -1874,6 +1874,23 @@ static int sma1303_clk_mon_time_sel_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static int spk_gain_boost_db = 3;
+module_param(spk_gain_boost_db, int, 0644);
+MODULE_PARM_DESC(spk_gain_boost_db, "Speaker digital gain boost in dB (0-8)");
+
+static int sma1303_put_spk_vol(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	struct soc_mixer_control *mc =
+		(struct soc_mixer_control *)kcontrol->private_value;
+	struct snd_ctl_elem_value boosted = *ucontrol;
+	int boost_steps = clamp(spk_gain_boost_db, 0, 8) * 2; /* 0.5 dB/step */
+	int val = boosted.value.integer.value[0] + boost_steps;
+
+	boosted.value.integer.value[0] = clamp_t(int, val, 0, mc->max);
+	return snd_soc_put_volsw(kcontrol, &boosted);
+}
+
 static const struct snd_kcontrol_new sma1303_snd_controls[] = {
 /* System CTRL [0x00] */
 SOC_SINGLE("I2C Reg Reset(1:reset_0:normal)",
@@ -1929,8 +1946,9 @@ SOC_ENUM_EXT("Port Output Source", sma1303_port_out_sel_enum,
 	sma1303_port_out_sel_get, sma1303_port_out_sel_put),
 
 /* SPK_VOL [0x0A] */
-SOC_SINGLE_TLV("Speaker Volume", SMA1303_0A_SPK_VOL,
-		0, 167, 1, sma1303_spk_tlv),
+SOC_SINGLE_EXT_TLV("Speaker Volume", SMA1303_0A_SPK_VOL,
+		0, 167, 1, snd_soc_get_volsw, sma1303_put_spk_vol,
+		sma1303_spk_tlv),
 
 /* BST_TEST [0x0B] */
 SOC_ENUM_EXT("BST Turn-off slope", sma1303_bst_off_slope_enum,
