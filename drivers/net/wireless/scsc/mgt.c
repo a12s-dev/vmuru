@@ -6321,7 +6321,7 @@ int slsi_check_if_non_indoor_non_dfs_channel(struct slsi_dev *sdev, int freq)
 		return 0;
 	}
 
-	chan_flags = (IEEE80211_CHAN_INDOOR_ONLY | IEEE80211_CHAN_RADAR |
+	chan_flags = (IEEE80211_CHAN_RADAR |
 			      IEEE80211_CHAN_DISABLED | IEEE80211_CHAN_NO_IR);
 
 	if ((channel->flags) & chan_flags)
