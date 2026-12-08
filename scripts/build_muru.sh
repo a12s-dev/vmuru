@@ -4,7 +4,9 @@ set -euo pipefail
 PROFILE="${1:-both}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -z "${LOS_TOP:-}" ]; then
-  if [ -d /serverhive5/varifocal/android/evolution/prebuilts/clang ]; then
+  if [ -d "$HOME/pixelos/prebuilts/clang" ]; then
+    LOS_TOP="$HOME/pixelos"
+  elif [ -d /serverhive5/varifocal/android/evolution/prebuilts/clang ]; then
     LOS_TOP=/serverhive5/varifocal/android/evolution
   else
     LOS_TOP=/serverhive5/varifocal/android/lineage-24.0
@@ -24,7 +26,8 @@ else
   BOOT_CMDLINE="${BOOT_CMDLINE:-}"
   IMG_SUFFIX=""
 fi
-OUT_BASE="${OUT_BASE:-/serverhive5/varifocal/android/muru_out}"
+if [ -d /serverhive5/varifocal/android ]; then DEFAULT_OUT=/serverhive5/varifocal/android/muru_out; else DEFAULT_OUT="$ROOT/../muru_out"; fi
+OUT_BASE="${OUT_BASE:-$DEFAULT_OUT}"
 
 export PATH="$CLANG_BIN:$HOST_BIN:$PATH"
 export ARCH=arm64
