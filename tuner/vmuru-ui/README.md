@@ -1,40 +1,52 @@
-# Vmuru UI / Thermal Tuner (KernelSU module)
+# Vmuru Tuner (KernelSU module)
 
-Runtime companion to the Vmuru kernel for the Galaxy A12s (`a12s` / Exynos 850 /
-SM-A127F). Aims for smooth UI with thermal headroom.
+A **Material 3 Expressive WebUI** to tune the Vmuru kernel on the Galaxy A12s
+(`a12s` / Exynos 850 / SM-A127F). Design language mirrors
+[varifocal.github.io](https://varifocal.github.io) (dark‑red M3, Google Sans
+Flex, Material Symbols).
 
-## Install (KernelSU)
-Copy this directory to `/data/adb/modules/vmuru-ui/` and reboot, e.g.:
+## Features
+- **Live status** — LITTLE0 / LITTLE1 / G3D / battery temps with colour meters,
+  plus CPU0‑3, CPU4‑7, GPU and MIF clocks, refreshing every 2 s.
+- **Profiles** — Eco / Balanced / Performance / Gaming one‑tap presets.
+- **CPU** — per‑cluster governor, min/max frequency, schedutil up/down rate limits.
+- **GPU** — governor, high‑speed clock/load, high‑speed delay, DVFS polling,
+  power‑off delay, min/max clock locks.
+- **Memory bus** — MIF and INT frequency bounds.
+- **Thermal** — live zone list.
+- **I/O & memory** — scheduler, read‑ahead, queue depth, `vm.swappiness`.
+- **Input booster** — enable + touch head/tail tuning.
+- **Advanced** — raw sysfs read/write console.
+- **Save** — writes `/data/adb/modules/vmuru-ui/config.sh`, re‑applied on boot by
+  `service.sh`; double‑tap the header to save, or use the buttons.
+
+## Install
+Build `vmuru-ui-v2.0.zip` (contents at the zip root) and install it from the
+KernelSU / SukiSU manager (**Modules → Install from storage**). Or:
 
 ```sh
-su -c 'mkdir -p /data/adb/modules/vmuru-ui'
-su -c 'cp -r tuner/vmuru-ui/* /data/adb/modules/vmuru-ui/'
-su -c 'chmod 755 /data/adb/modules/vmuru-ui/*.sh'
-su -c 'echo 1 > /data/adb/modules/vmuru-ui/update'   # optional: trigger reload
+su -c '/data/adb/ksu/bin/ksud module install /data/local/tmp/vmuru-ui-v2.0.zip'
 # reboot
 ```
 
-Uninstall: `su -c 'rm -rf /data/adb/modules/vmuru-ui'` then reboot.
+The WebUI appears as a **WebUI** button on the module card in the manager.
 
-## What it sets
-`service.sh` (late_start) — every value is a single knob:
-
-| Knob | Value | Why |
-|------|-------|-----|
-| GPU `highspeed_load` | 65 → **68** | Mali jumps to `highspeed_clock` a touch less eagerly → cooler, still snappy |
-| GPU `polling_speed` | 16 | fast DVFS polling (one 60 Hz frame) |
-| `gpu_poweroff_delay` | 100 | keep the core warm across frames |
-| schedutil `up_rate_limit_us` | 500 | fast ramp for responsiveness |
-| schedutil `down_rate_limit_us` | 8000 → **6000** | fall back sooner → less sustained heat |
-
-`post-fs-data.sh` binds a tuned `powerhint.json` over `/vendor/etc/powerhint.json`
-(it raises the top-app `schedtune.boost` default index). Note: on this ROM the
-`pixel-libperfmgr` HAL + ActivityManager enforce `top-app=0` at runtime, so this
-particular nudge has little effect — it is kept for completeness and is harmless.
+## Layout
+```
+vmuru-ui/
+  module.prop
+  service.sh            # applies the saved profile at boot
+  webroot/
+    index.html          # WebUI entry
+    app.js              # KernelSU `ksu.exec` bridge + controls
+    style.css           # Material 3 tokens (from varifocal.github.io)
+    fonts/              # Google Sans Flex + Material Symbols Rounded (subset)
+  README.md
+```
 
 ## Notes
-- These are the *runtime* levers. The kernel itself (Vmuru) provides the correct
-  8-step GPU DVFS table, the schedutil/thermal fixes, and the frame-boost clock.
-- Measured steady-state idle on this device: LITTLE0 ~42 °C, G3D ~39 °C.
-- Known remaining heat source: the MIF (memory bus) devfreq governor keeps the
-  bus near max — a kernel-side follow-up.
+- Tuning is runtime; some values are also written by the ROM power HAL at boot,
+  so the module's `service.sh` re‑asserts the saved profile ~20 s after boot.
+- Root is provided by the KernelSU WebUI API (`ksu.exec`) — no `su` binary needed.
+- Font licences: see `webroot/fonts/` (OFL for Google Sans Flex, Apache‑2.0 for
+  Material Symbols). Module code © 2026 Varifocal, AGPL‑3.0‑or‑later.
