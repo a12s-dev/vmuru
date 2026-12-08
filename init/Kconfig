@@ -1345,6 +1345,12 @@ config MURU_PERF
 	  Enable aggressive scheduler and schedutil rate-limit defaults
 	  for maximum interactive and sustained throughput.
 
+config MURU_OC
+	bool "Exynos 850 CPU (2210 MHz) and GPU (1196 MHz) overclocking"
+	depends on ARM64
+	help
+	  Unlock 2210 MHz CPU and 1196 MHz Mali-G52 GPU steps on Exynos 850.
+
 config HAVE_LD_DEAD_CODE_DATA_ELIMINATION
 	bool
 	help
