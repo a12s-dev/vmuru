@@ -28,6 +28,7 @@ else
 fi
 if [ -d /serverhive5/varifocal/android ]; then DEFAULT_OUT=/serverhive5/varifocal/android/muru_out; else DEFAULT_OUT="$ROOT/../muru_out"; fi
 OUT_BASE="${OUT_BASE:-$DEFAULT_OUT}"
+DTB_CFG="${DTB_CFG:-$LOS_TOP/device/samsung/a12s-common/configs/kernel/exynos850.cfg}"
 
 export PATH="$CLANG_BIN:$HOST_BIN:$PATH"
 export ARCH=arm64
@@ -94,13 +95,20 @@ build_one() {
   ls -lh "$obj/arch/arm64/boot/Image"
   cp "$obj/arch/arm64/boot/Image" "$dist/Image-${BRAND}-${prof}"
 
+  # 2b. Build the DTB and wrap it in the Samsung mkdtboimg container that the
+  #     Exynos 850 bootloader expects (BOARD_DTB_CFG -> exynos850.cfg).
+  #     The GPU/thermal DTS knobs live here, not in the kernel Image.
+  local dtb_img="$dist/dtb-${prof}.img"
+  make -C "$ROOT" O="$obj" "${COMMON_MAKE_ARGS[@]}" -j"$(nproc)" dtbs
+  "$HOST_BIN/mkdtboimg" cfg_create "$dtb_img" "$DTB_CFG" -d "$obj/arch/arm64/boot/dts/exynos"
+
   # 3. Repack AVB-footed boot.img matching exact a12s header
-  if [ -f "$BASE_BOOT/ramdisk" ] && [ -f "$BASE_BOOT/dtb" ] && [ -x "$HOST_BIN/mkbootimg" ]; then
+  if [ -f "$BASE_BOOT/ramdisk" ] && [ -f "$dtb_img" ] && [ -x "$HOST_BIN/mkbootimg" ]; then
     local out_img="$dist/${BRAND}-${prof}${IMG_SUFFIX}-boot.img"
     "$HOST_BIN/mkbootimg" \
       --kernel "$obj/arch/arm64/boot/Image" \
       --ramdisk "$BASE_BOOT/ramdisk" \
-      --dtb "$BASE_BOOT/dtb" \
+      --dtb "$dtb_img" \
       --header_version 2 \
       --pagesize 2048 \
       --base 0x10000000 \
