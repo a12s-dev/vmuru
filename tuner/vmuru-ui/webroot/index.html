@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Vmuru Tuner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="appbar">
+  <div class="brand">
+    <span class="logo msr fill">bolt</span>
+    <div><h1>Vmuru</h1><span class="sub">Kernel Tuner · Galaxy A12s</span></div>
+  </div>
+  <span class="spacer"></span>
+  <span class="chip accent"><span class="msr">memory</span><span id="kernel-ver">…</span></span>
+</header>
+
+<div id="loading" class="loading"><span class="spin"></span> Connecting to KernelSU…</div>
+<div id="nosu" class="console hidden">KernelSU WebUI API not found. Open this page inside the KernelSU / SukiSU manager.</div>
+
+<main id="app" class="hidden">
+  <!-- ============ Live status ============ -->
+  <div class="section-title"><span class="msr">motion_photos_auto</span> Live status
+    <span class="spacer"></span><span class="chip" id="refresh-chip"><span class="msr">update</span> refreshing</span>
+  </div>
+  <div class="tiles">
+    <div class="tile" id="tile-l0"><div class="k"><span class="msr">memory</span> LITTLE0</div><div class="v"><span id="v-l0">–</span><small> °C</small></div><div class="meter"><i id="m-l0" style="width:0"></i></div></div>
+    <div class="tile" id="tile-l1"><div class="k"><span class="msr">memory</span> LITTLE1</div><div class="v"><span id="v-l1">–</span><small> °C</small></div><div class="meter"><i id="m-l1" style="width:0"></i></div></div>
+    <div class="tile" id="tile-g3d"><div class="k"><span class="msr">animation</span> GPU</div><div class="v"><span id="v-g3d">–</span><small> °C</small></div><div class="meter"><i id="m-g3d" style="width:0"></i></div></div>
+    <div class="tile" id="tile-batt"><div class="k"><span class="msr">bolt</span> Battery</div><div class="v"><span id="v-batt">–</span><small> °C</small></div><div class="meter"><i id="m-batt" style="width:0"></i></div></div>
+    <div class="tile"><div class="k"><span class="msr">memory</span> CPU 0–3</div><div class="v"><span id="v-cpu0">–</span><small> MHz</small></div></div>
+    <div class="tile"><div class="k"><span class="msr">memory</span> CPU 4–7</div><div class="v"><span id="v-cpu4">–</span><small> MHz</small></div></div>
+    <div class="tile"><div class="k"><span class="msr">animation</span> GPU clock</div><div class="v"><span id="v-gpu">–</span><small> MHz</small></div></div>
+    <div class="tile"><div class="k"><span class="msr">deployed_code</span> MIF bus</div><div class="v"><span id="v-mif">–</span><small> MHz</small></div></div>
+  </div>
+
+  <!-- ============ Presets ============ -->
+  <div class="section-title"><span class="msr">bolt</span> Profiles</div>
+  <div class="segmented" id="presets">
+    <button data-preset="eco"><span class="msr">motion_photos_off</span>Eco</button>
+    <button data-preset="balanced"><span class="msr">motion_photos_auto</span>Balanced</button>
+    <button data-preset="performance"><span class="msr">bolt</span>Perf</button>
+    <button data-preset="gaming"><span class="msr">animation</span>Gaming</button>
+  </div>
+
+  <!-- ============ CPU ============ -->
+  <div class="card"><details open>
+    <summary><span class="lead msr">memory</span><span><span>CPU</span><span class="desc">Governors, frequency bounds, schedutil rates</span></span><span class="caret msr">expand_more</span></summary>
+    <div class="body">
+      <div class="subhead">Cluster 0 · cores 0–3</div>
+      <div class="row"><div class="label"><b>Governor</b><span id="cur-gov0">–</span></div><select id="gov0"></select></div>
+      <div class="row"><div class="label"><b>Minimum frequency</b></div><select id="min0"></select></div>
+      <div class="row"><div class="label"><b>Maximum frequency</b></div><select id="max0"></select></div>
+      <div class="row"><div class="label"><b>schedutil up rate limit</b><span>µs · lower = faster ramp</span></div><input type="number" id="sup0" min="0" step="100"></div>
+      <div class="row"><div class="label"><b>schedutil down rate limit</b><span>µs · lower = cools sooner</span></div><input type="number" id="sdn0" min="0" step="100"></div>
+      <div class="subhead">Cluster 1 · cores 4–7</div>
+      <div class="row"><div class="label"><b>Governor</b><span id="cur-gov4">–</span></div><select id="gov4"></select></div>
+      <div class="row"><div class="label"><b>Minimum frequency</b></div><select id="min4"></select></div>
+      <div class="row"><div class="label"><b>Maximum frequency</b></div><select id="max4"></select></div>
+      <div class="row"><div class="label"><b>schedutil up rate limit</b><span>µs</span></div><input type="number" id="sup4" min="0" step="100"></div>
+      <div class="row"><div class="label"><b>schedutil down rate limit</b><span>µs</span></div><input type="number" id="sdn4" min="0" step="100"></div>
+    </div>
+  </details></div>
+
+  <!-- ============ GPU ============ -->
+  <div class="card"><details>
+    <summary><span class="lead msr">animation</span><span><span>GPU · Mali‑G52</span><span class="desc">Governor, boost clock/load, polling, power tail</span></span><span class="caret msr">expand_more</span></summary>
+    <div class="body">
+      <div class="row"><div class="label"><b>Governor</b><span id="cur-ggov">–</span></div><select id="ggov"></select></div>
+      <div class="row"><div class="label"><b>High‑speed clock</b><span>jump target under load</span></div><select id="ghs"></select></div>
+      <div class="row"><div class="label"><b>High‑speed load</b><span id="ghsl-v">–</span>%</div></div>
+      <input type="range" id="ghsl" min="0" max="100" step="1">
+      <div class="row"><div class="label"><b>High‑speed delay</b><span>samples before the jump</span></div><input type="number" id="ghsd" min="0"></div>
+      <div class="row"><div class="label"><b>DVFS polling</b><span>ms</span></div><input type="number" id="gpoll" min="4" max="1000"></div>
+      <div class="row"><div class="label"><b>Power‑off delay</b><span>ms · keep core warm across frames</span></div><input type="number" id="gpoff" min="0"></div>
+      <div class="row"><div class="label"><b>Minimum clock (lock)</b></div><select id="gmin"></select></div>
+      <div class="row"><div class="label"><b>Maximum clock (lock)</b></div><select id="gmax"></select></div>
+    </div>
+  </details></div>
+
+  <!-- ============ Bus ============ -->
+  <div class="card"><details>
+    <summary><span class="lead msr">deployed_code</span><span><span>Memory bus</span><span class="desc">MIF / INT frequency bounds</span></span><span class="caret msr">expand_more</span></summary>
+    <div class="body">
+      <div class="subhead">MIF · memory interface</div>
+      <div class="row"><div class="label"><b>Minimum</b></div><select id="mifmin"></select></div>
+      <div class="row"><div class="label"><b>Maximum</b></div><select id="mifmax"></select></div>
+      <div class="subhead">INT · internal bus</div>
+      <div class="row"><div class="label"><b>Minimum</b></div><select id="intmin"></select></div>
+      <div class="row"><div class="label"><b>Maximum</b></div><select id="intmax"></select></div>
+    </div>
+  </details></div>
+
+  <!-- ============ Thermal ============ -->
+  <div class="card"><details>
+    <summary><span class="lead msr">warning</span><span><span>Thermal</span><span class="desc">Live zones and cooling state</span></span><span class="caret msr">expand_more</span></summary>
+    <div class="body"><div id="thermal-list" class="grid2"></div></div>
+  </details></div>
+
+  <!-- ============ IO & VM ============ -->
+  <div class="card"><details>
+    <summary><span class="lead msr">folder</span><span><span>I/O &amp; memory</span><span class="desc">eMMC queue and VM swappiness</span></span><span class="caret msr">expand_more</span></summary>
+    <div class="body">
+      <div class="row"><div class="label"><b>I/O scheduler</b></div><select id="iosched"></select></div>
+      <div class="row"><div class="label"><b>Read‑ahead</b><span>KB</span></div><input type="number" id="ra" min="0" step="32"></div>
+      <div class="row"><div class="label"><b>Queue depth (nr_requests)</b></div><input type="number" id="nrq" min="1" step="16"></div>
+      <div class="row"><div class="label"><b>vm.swappiness</b></div><input type="number" id="swappiness" min="0" max="200"></div>
+    </div>
+  </details></div>
+
+  <!-- ============ Input booster ============ -->
+  <div class="card"><details>
+    <summary><span class="lead msr">animation</span><span><span>Input booster</span><span class="desc">Touch CPU boost head / tail</span></span><span class="caret msr">expand_more</span></summary>
+    <div class="body">
+      <div class="row"><div class="label"><b>Enabled</b><span>boost on every touch</span></div><label class="switch"><input type="checkbox" id="ib-en"><span class="track"></span></label></div>
+      <div class="row"><div class="label"><b>Head</b><span>release delay · freqs</span></div><input type="text" id="ib-head"></div>
+      <div class="row"><div class="label"><b>Tail</b><span>release delay · freqs</span></div><input type="text" id="ib-tail"></div>
+    </div>
+  </details></div>
+
+  <!-- ============ Advanced ============ -->
+  <div class="card"><details>
+    <summary><span class="lead msr">terminal</span><span><span>Advanced</span><span class="desc">Raw sysfs access and log</span></span><span class="caret msr">expand_more</span></summary>
+    <div class="body">
+      <div class="row"><input type="text" id="raw-path" placeholder="/sys/... path" style="flex:1;max-width:none"></div>
+      <div class="row"><input type="text" id="raw-val" placeholder="value" style="flex:1;max-width:none"><button class="btn tonal" id="raw-read"><span class="msr">search</span></button><button class="btn filled" id="raw-write"><span class="msr">check</span></button></div>
+      <pre id="console" class="console"></pre>
+    </div>
+  </details></div>
+</main>
+
+<div class="stickybar hidden" id="bar">
+  <button class="btn tonal" id="btn-reload"><span class="msr">update</span>Reload</button>
+  <button class="btn outlined" id="btn-reset"><span class="msr">history</span>Reset</button>
+  <button class="btn filled" id="btn-apply"><span class="msr">check</span>Apply</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
