@@ -2,7 +2,7 @@
 ## osm0sis @ xda-developers
 
 properties() { '
-kernel.string=Vmuru Kernel (Exynos 850 / SM-A127F)
+kernel.string=Vmuru Kernel by varifocal
 do.devicecheck=1
 do.modules=0
 do.systemless=1
@@ -13,7 +13,7 @@ device.name2=a12snsxx
 device.name3=SM-A127F
 device.name4=SM-A127M
 device.name5=
-supported.versions=
+supported.versions=16 17
 supported.patchlevels=
 supported.vendorpatchlevels=
 '; }
@@ -30,5 +30,12 @@ PATCH_VBMETA_FLAG=auto;
 
 . tools/ak3-core.sh;
 
+ui_print "Installing Vmuru kernel for Galaxy A12s (SM-A127F)...";
+
 split_boot;
 flash_boot;
+
+ui_print " ";
+ui_print "Vmuru Kernel installed successfully";
+ui_print "Reboot to finish";
+ui_print " ";
