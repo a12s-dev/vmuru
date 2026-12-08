@@ -1,0 +1,95 @@
+name: Build Vmuru Kernel (a12s)
+
+# Builds the Vmuru kernel from scratch for the Galaxy A12s (Exynos 850 / SM-A127F):
+#   - kernel Image (per profile)
+#   - device DTB wrapped for the Samsung bootloader
+#   - flashable boot.img (+ Odin .tar, .sha256)
+#   - universal AnyKernel3 flashable zip (kernel + dtb, keeps the ROM's ramdisk)
+#
+# Publish to a GitHub Release when the "publish" input is enabled (or on a vmuru-* tag).
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Kernel profile(s) to build
+        required: true
+        default: both
+        type: choice
+        options: [both, perf, balanced]
+      publish:
+        description: Publish the artifacts to a GitHub Release
+        required: false
+        default: false
+        type: boolean
+      tag:
+        description: "Release tag (optional; defaults to vmuru-<short-sha>)"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "vmuru-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout kernel
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio flex git libelf-dev libssl-dev \
+            lld llvm clang python3 zip unzip xz-utils zstd
+
+      - name: Prepare AnyKernel3 (64-bit tools)
+        run: |
+          set -e
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 AnyKernel3
+          git clone --depth=1 --branch arm64-tools https://github.com/osm0sis/AnyKernel3 AnyKernel3-arm64
+          cp -f AnyKernel3-arm64/* AnyKernel3/tools/
+          cp -f ci/anykernel.sh AnyKernel3/anykernel.sh
+          echo "AnyKernel3 ready:"; ls AnyKernel3/tools | head
+
+      - name: Build kernel, DTB, boot images and AnyKernel3 zips
+        env:
+          PROFILES: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'both' }}
+        run: bash ci/build.sh
+
+      - name: Compute release metadata
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::8}"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ inputs.tag }}"
+          fi
+          [ -z "$TAG" ] && TAG="vmuru-${SHORT_SHA}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $TAG"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vmuru-a12s
+          path: ci-dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Vmuru ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          files: ci-dist/*
