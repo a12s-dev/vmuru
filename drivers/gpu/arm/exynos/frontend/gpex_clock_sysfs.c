@@ -29,7 +29,7 @@
 static struct _clock_info *clk_info;
 
 #ifdef CONFIG_MURU_OC
-static int sysfs_max_lock_floor_khz = 1001000;
+static int sysfs_max_lock_floor_khz = 0;
 #else
 static int sysfs_max_lock_floor_khz = 0;
 #endif
