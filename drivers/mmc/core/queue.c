@@ -384,6 +384,9 @@ static void mmc_setup_queue(struct mmc_queue *mq, struct mmc_card *card)
 	blk_queue_max_segment_size(mq->queue,
 			round_down(host->max_seg_size, block_size));
 
+	/* Vmuru perf: 512K read-ahead for eMMC (SM-A127F) */
+	mq->queue->backing_dev_info->ra_pages = SZ_512K / PAGE_SIZE;
+
 	INIT_WORK(&mq->recovery_work, mmc_mq_recovery_handler);
 	INIT_WORK(&mq->complete_work, mmc_blk_mq_complete_work);
 	
