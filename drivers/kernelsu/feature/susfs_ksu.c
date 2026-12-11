@@ -16,6 +16,12 @@
 
 #define KERNEL_SU_OPTION 0xDEADBEEF
 
+#ifdef CONFIG_KSU_SUSFS_ENABLE_LOG
+#define susfs_ksu_log(fmt, ...) pr_info(fmt, ##__VA_ARGS__)
+#else
+#define susfs_ksu_log(fmt, ...) pr_debug(fmt, ##__VA_ARGS__)
+#endif
+
 extern void ksu_umount_mnt(const char *mnt, struct path *path, int flags);
 
 bool susfs_is_current_ksu_domain(void)
@@ -46,8 +52,9 @@ void ksu_try_umount(const char *mnt, bool check_mnt, int flags, uid_t uid)
 		return;
 	}
 
-	if (check_mnt && !strcmp(path.mnt->mnt_sb->s_type->name, "overlay")) {
-		/* overlay mount ok */
+	if (check_mnt && strcmp(path.mnt->mnt_sb->s_type->name, "overlay") != 0) {
+		path_put(&path);
+		return;
 	}
 
 	ksu_umount_mnt(mnt, &path, flags);
@@ -82,9 +89,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_add_sus_path((struct st_susfs_sus_path __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_ADD_SUS_PATH -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_ADD_SUS_PATH -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 #endif
@@ -95,9 +102,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_add_sus_mount((struct st_susfs_sus_mount __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_ADD_SUS_MOUNT -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_ADD_SUS_MOUNT -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 #endif
@@ -108,9 +115,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_add_sus_kstat((struct st_susfs_sus_kstat __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_ADD_SUS_KSTAT -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_ADD_SUS_KSTAT -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 	if (arg2 == CMD_SUSFS_UPDATE_SUS_KSTAT) {
@@ -119,9 +126,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_update_sus_kstat((struct st_susfs_sus_kstat __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_UPDATE_SUS_KSTAT -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_UPDATE_SUS_KSTAT -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 	if (arg2 == CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY) {
@@ -130,9 +137,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_add_sus_kstat((struct st_susfs_sus_kstat __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 #endif
@@ -143,14 +150,14 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_add_try_umount((struct st_susfs_try_umount __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_ADD_TRY_UMOUNT -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_ADD_TRY_UMOUNT -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 	if (arg2 == CMD_SUSFS_RUN_UMOUNT_FOR_CURRENT_MNT_NS) {
 		susfs_try_umount(0);
-		pr_info("susfs: CMD_SUSFS_RUN_UMOUNT_FOR_CURRENT_MNT_NS -> ret: 0\n");
+		susfs_ksu_log("susfs: CMD_SUSFS_RUN_UMOUNT_FOR_CURRENT_MNT_NS -> ret: 0\n");
 		return true;
 	}
 #endif
@@ -161,9 +168,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_set_uname((struct st_susfs_uname __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_SET_UNAME -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_SET_UNAME -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 #endif
@@ -174,7 +181,7 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 			return true;
 		susfs_set_log(arg3);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 #endif
@@ -185,9 +192,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_set_cmdline_or_bootconfig((char __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 #endif
@@ -198,9 +205,9 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 		    !ksu_access_ok((void __user *)arg5, sizeof(error)))
 			return true;
 		error = susfs_add_open_redirect((struct st_susfs_open_redirect __user *)arg3);
-		pr_info("susfs: CMD_SUSFS_ADD_OPEN_REDIRECT -> ret: %d\n", error);
+		susfs_ksu_log("susfs: CMD_SUSFS_ADD_OPEN_REDIRECT -> ret: %d\n", error);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 #endif
@@ -213,7 +220,7 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 			return true;
 		error = copy_to_user((void __user *)arg3, ver, len);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 	if (arg2 == CMD_SUSFS_SHOW_ENABLED_FEATURES) {
@@ -266,7 +273,7 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 #endif
 		error = copy_to_user((void __user *)arg3, &enabled_features, sizeof(enabled_features));
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 	if (arg2 == CMD_SUSFS_SHOW_VARIANT) {
@@ -278,7 +285,7 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 			return true;
 		error = copy_to_user((void __user *)arg3, var, len);
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 	if (arg2 == CMD_SUSFS_SHOW_SUS_SU_WORKING_MODE) {
@@ -289,7 +296,7 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 			return true;
 		error = copy_to_user((void __user *)arg3, &mode, sizeof(mode));
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 	if (arg2 == CMD_SUSFS_IS_SUS_SU_READY) {
@@ -300,7 +307,7 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 			return true;
 		error = copy_to_user((void __user *)arg3, &ready, sizeof(ready));
 		if (copy_to_user((void __user *)arg5, &error, sizeof(error)))
-			pr_info("susfs: copy_to_user() failed\n");
+			susfs_ksu_log("susfs: copy_to_user() failed\n");
 		return true;
 	}
 

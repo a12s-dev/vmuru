@@ -2736,12 +2736,21 @@ static int syna_tcm_resume(struct device *dev)
 
 	if (tcm_hcd->in_hdl_mode) {
 		if (!tcm_hcd->wakeup_gesture_enabled) {
+			int hdl_retry;
 			tcm_hcd->enable_irq(tcm_hcd, true, NULL);
-			retval = syna_tcm_wait_hdl(tcm_hcd);
+			for (hdl_retry = 0; hdl_retry < 3; hdl_retry++) {
+				retval = syna_tcm_wait_hdl(tcm_hcd);
+				if (retval >= 0)
+					break;
+				LOGE(tcm_hcd->pdev->dev.parent,
+						"Host download wait failed on resume (attempt %d/3), retrying\n",
+						hdl_retry + 1);
+				msleep(30 * (hdl_retry + 1));
+			}
 			if (retval < 0) {
 				LOGE(tcm_hcd->pdev->dev.parent,
-						"Failed to wait for completion of host download\n");
-				goto exit;
+						"Failed to wait for completion of host download, forcing reset\n");
+				goto do_reset;
 			}
 			goto mod_resume;
 		}
@@ -2764,11 +2773,22 @@ static int syna_tcm_resume(struct device *dev)
 	}
 
 #ifdef USE_FLASH
-	retval = tcm_hcd->sleep(tcm_hcd, false);
-	if (retval < 0) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to exit deep sleep\n");
-		goto exit;
+	{
+		int slp_retry;
+		for (slp_retry = 0; slp_retry < 3; slp_retry++) {
+			retval = tcm_hcd->sleep(tcm_hcd, false);
+			if (retval >= 0)
+				break;
+			LOGE(tcm_hcd->pdev->dev.parent,
+					"Failed to exit deep sleep (attempt %d/3), retrying\n",
+					slp_retry + 1);
+			msleep(30 * (slp_retry + 1));
+		}
+		if (retval < 0) {
+			LOGE(tcm_hcd->pdev->dev.parent,
+					"Failed to exit deep sleep after retries, forcing reset\n");
+			goto do_reset;
+		}
 	}
 
 	retval = syna_tcm_rezero(tcm_hcd);

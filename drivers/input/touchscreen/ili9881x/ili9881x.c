@@ -596,11 +596,23 @@ int ili_sleep_handler(int mode)
 		ilitek_pin_control(true);
 
 		if (ilits->fw_upgrade_mode == UPGRADE_IRAM) {
-			if (ili_fw_upgrade_handler(NULL) < 0)
-				input_err(true, ilits->dev, "%sFW upgrade failed during resume\n", __func__);
+			int ili_retry;
+			for (ili_retry = 0; ili_retry < 3; ili_retry++) {
+				if (ili_fw_upgrade_handler(NULL) >= 0)
+					break;
+				input_err(true, ilits->dev, "%s FW upgrade failed during resume (attempt %d/3), retrying\n",
+					  __func__, ili_retry + 1);
+				msleep(30 * (ili_retry + 1));
+			}
 		} else {
-			if (ili_reset_ctrl(ilits->reset) < 0)
-				input_err(true, ilits->dev, "%sTP Reset failed during resume\n", __func__);
+			int ili_retry;
+			for (ili_retry = 0; ili_retry < 3; ili_retry++) {
+				if (ili_reset_ctrl(ilits->reset) >= 0)
+					break;
+				input_err(true, ilits->dev, "%s TP Reset failed during resume (attempt %d/3), retrying\n",
+					  __func__, ili_retry + 1);
+				msleep(30 * (ili_retry + 1));
+			}
 			ili_ic_func_ctrl_reset();
 		}
 
