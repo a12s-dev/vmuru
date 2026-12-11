@@ -120,19 +120,15 @@ static int sm5714_fled_control(u8 fled_mode)
 		pr_info("sm5714-fled: %s: Flash mode & used gpio = %d.\n", __func__, fled->pdata->led.used_gpio_ctrl);
 
 	} else if (fled_mode == FLED_MODE_TORCH) {
-		ret = gpio_request(fled->pdata->led.men_pin, "sm5714_fled");
-		if (ret < 0) {
-			dev_err(fled->dev, "%s: failed request men-gpio(%d)", __func__, ret);
-			fled_set_mode(fled, fled_mode);
-			fled->pdata->led.used_gpio_ctrl = false;
-		} else {
-			gpio_direction_output(fled->pdata->led.men_pin, 0);
-			fled_set_mode(fled, FLED_MODE_EXTERNAL);
-			gpio_set_value(fled->pdata->led.men_pin, 1);
-			gpio_set_value(fled->pdata->led.fen_pin, 0);
-			fled->pdata->led.used_gpio_ctrl = true;
-		}
-		pr_info("sm5714-fled: %s: Torch mode & used gpio = %d.\n", __func__, fled->pdata->led.used_gpio_ctrl);
+		/*
+		 * Use I2C internal torch mode (FLED_MODE_TORCH) instead of
+		 * FLED_MODE_EXTERNAL GPIO control so the torch stays latched on
+		 * inside the SM5714 PMIC when the screen turns off and the AP
+		 * enters deep sleep (where GPIO power-down drops men_pin low).
+		 */
+		fled_set_mode(fled, FLED_MODE_TORCH);
+		fled->pdata->led.used_gpio_ctrl = false;
+		pr_info("sm5714-fled: %s: Torch mode (I2C) & used gpio = %d.\n", __func__, fled->pdata->led.used_gpio_ctrl);
 
 	} else if (fled_mode == FLED_MODE_OFF) {
 		pr_info("sm5714-fled: %s: off mode & used gpio = %d.\n", __func__, fled->pdata->led.used_gpio_ctrl);
@@ -140,9 +136,7 @@ static int sm5714_fled_control(u8 fled_mode)
 		fled_set_mode(fled, fled_mode);
 
 		if (fled->pdata->led.used_gpio_ctrl == true) {
-			gpio_set_value(fled->pdata->led.men_pin, 0);
 			gpio_set_value(fled->pdata->led.fen_pin, 0);
-			gpio_free(fled->pdata->led.men_pin);
 			gpio_free(fled->pdata->led.fen_pin);
 			fled->pdata->led.used_gpio_ctrl = false;
 		}
@@ -326,7 +320,7 @@ int32_t sm5714_fled_mode_ctrl(int state, uint32_t brightness)
 {
 	struct sm5714_fled_data *fled = g_sm5714_fled;
 	int ret = 0;
-	u8 iq_cur = -1;
+	int iq_cur = -1;
 
 	if (g_sm5714_fled == NULL) {
 		pr_err("sm5714_fled: %s: g_sm5714_fled is not initialized.\n", __func__);

@@ -3285,17 +3285,23 @@ void slsi_rx_disconnected_ind(struct slsi_dev *sdev, struct net_device *dev, str
 		SLSI_INFO(sdev, "Received DEAUTH, reason = Local Disconnect <%d>\n", reason);
 	}
 
-	if (fapi_get_datalen(skb)) {
+	if (fapi_get_datalen(skb) >= sizeof(__le16)) {
 		struct ieee80211_mgmt *mgmt = fapi_get_mgmt(skb);
+		u32 datalen = fapi_get_datalen(skb);
+		u8 *data_start = (u8 *)fapi_get_data(skb);
 
 		if (ieee80211_is_deauth(mgmt->frame_control)) {
-			disassoc_rsp_ie = (char *)&mgmt->u.deauth.reason_code + 2;
-			disassoc_rsp_ie_len = fapi_get_datalen(skb) -
-							(u32)(disassoc_rsp_ie - (u8 *)fapi_get_data(skb));
+			u8 *ie_ptr = (u8 *)&mgmt->u.deauth.reason_code + 2;
+			if (ie_ptr >= data_start && (u32)(ie_ptr - data_start) <= datalen) {
+				disassoc_rsp_ie = ie_ptr;
+				disassoc_rsp_ie_len = datalen - (u32)(ie_ptr - data_start);
+			}
 		} else if (ieee80211_is_disassoc(mgmt->frame_control)) {
-			disassoc_rsp_ie = (char *)&mgmt->u.disassoc.reason_code + 2;
-			disassoc_rsp_ie_len = fapi_get_datalen(skb) -
-							(u32)(disassoc_rsp_ie - (u8 *)fapi_get_data(skb));
+			u8 *ie_ptr = (u8 *)&mgmt->u.disassoc.reason_code + 2;
+			if (ie_ptr >= data_start && (u32)(ie_ptr - data_start) <= datalen) {
+				disassoc_rsp_ie = ie_ptr;
+				disassoc_rsp_ie_len = datalen - (u32)(ie_ptr - data_start);
+			}
 		} else {
 			SLSI_NET_DBG1(dev, SLSI_MLME, "Not a disassoc/deauth packet\n");
 		}

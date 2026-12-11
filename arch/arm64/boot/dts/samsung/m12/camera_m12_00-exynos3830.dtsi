@@ -472,6 +472,8 @@
 	sm5714-fled@49 {
 		compatible = "siliconmitus,sm5714-fled";
 		status = "okay";
+		pinctrl-names = "default";
+		pinctrl-0 = <&flash_off_state>;
 		flash-gpio = <&gpg2 2 0>;
 		torch-gpio = <&gpg2 3 0>;
 		flash-brightness = <0xA>; /* 0x0(300mA), 0x1(700mA), 0x2(800mA), 0x3(900mA) ~ 0xF(1500mA) : 50mA Step */

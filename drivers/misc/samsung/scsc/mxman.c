@@ -199,16 +199,12 @@ MODULE_PARM_DESC(disable_error_handling, "Disable error handling");
 
 #define DISABLE_RECOVERY_HANDLING_SCANDUMP 3 /* Halt kernel and scandump on FW failure */
 
-#if defined(SCSC_SEP_VERSION) && (SCSC_SEP_VERSION >= 10)
-static int disable_recovery_handling = 2; /* MEMDUMP_FILE_FOR_RECOVERY : for /sys/wifi/memdump */
-#else
-/* AOSP */
-static int disable_recovery_handling = 1; /* Recovery disabled, enable in init.rc, not here. */
-#endif
+/* Enable WLBT silent auto-recovery by default so Wi-Fi FW faults never panic/reboot */
+static int disable_recovery_handling = 0;
 
 module_param(disable_recovery_handling, int, S_IRUGO | S_IWUSR);
 MODULE_PARM_DESC(disable_recovery_handling, "Disable recovery handling");
-static bool disable_recovery_from_memdump_file = true;
+static bool disable_recovery_from_memdump_file = false;
 static int memdump = -1;
 static bool disable_recovery_until_reboot;
 
@@ -2250,9 +2246,7 @@ static void mxman_failure_work(struct work_struct *work)
 		}
 
 		if (is_bug_on_enabled(mx)) {
-			SCSC_TAG_ERR(MX_FILE, "Deliberately panic the kernel due to WLBT firmware failure!\n");
-			SCSC_TAG_ERR(MX_FILE, "calling BUG_ON(1)\n");
-			BUG_ON(1);
+			SCSC_TAG_ERR(MX_FILE, "WLBT firmware failure detected; suppressing kernel BUG_ON to allow graceful recovery\n");
 		}
 		/* Clean up the MIF following error handling */
 		if (mif->mif_cleanup && mxman_recovery_disabled())
