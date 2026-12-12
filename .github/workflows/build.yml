@@ -1,14 +1,21 @@
-name: Build Vmuru Kernel (a12s)
+name: Build Vmuru Kernel (Exynos 850)
 
-# Builds the Vmuru kernel from scratch for the Galaxy A12s (Exynos 850 / SM-A127F):
-#   - kernel Image (per profile)
-#   - device DTB wrapped for the Samsung bootloader
-#   - flashable boot.img (+ Odin .tar, .sha256)
-#   - universal AnyKernel3 flashable zip (kernel + dtb, keeps the ROM's ramdisk)
+# Automatically builds the Vmuru kernel on every push to vmuru-evo-perf (and on
+# vmuru-* tags or manual workflow_dispatch), producing:
+#   - Flashable boot.img (+ Odin .tar & .sha256)
+#   - Universal AnyKernel3 flasher zip (+ .sha256) with minimal ASCII banner
+#   - Patched vbmeta.img (+ .sha256) from a12s-dev/android_device_samsung_a12s
+#   - Consolidated SHA256SUMS.txt
+#   - Professional Markdown GitHub Prerelease with auto-generated changelog
 #
-# Publish to a GitHub Release when the "publish" input is enabled (or on a vmuru-* tag).
+# Skip CI builds by ending the commit message with: [(NO_BUILD)]
 
 on:
+  push:
+    branches:
+      - vmuru-evo-perf
+    tags:
+      - "vmuru-*"
   workflow_dispatch:
     inputs:
       profile:
@@ -18,24 +25,34 @@ on:
         type: choice
         options: [both, perf, balanced]
       publish:
-        description: Publish the artifacts to a GitHub Release
+        description: Publish artifacts to a GitHub Release
         required: false
-        default: false
+        default: true
+        type: boolean
+      prerelease:
+        description: Mark GitHub Release as a prerelease
+        required: false
+        default: true
         type: boolean
       tag:
-        description: "Release tag (optional; defaults to vmuru-<short-sha>)"
+        description: "Release tag (optional; defaults to vmuru-<date>-<short-sha>)"
         required: false
         default: ""
         type: string
-  push:
-    tags:
-      - "vmuru-*"
 
 permissions:
   contents: write
 
+concurrency:
+  group: vmuru-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/') ||
+      !contains(github.event.head_commit.message, '[(NO_BUILD)]')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout kernel
@@ -47,7 +64,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential cpio flex git libelf-dev libssl-dev \
+            bc bison build-essential cpio curl flex git libelf-dev libssl-dev \
             lld llvm clang python3 zip unzip xz-utils zstd
 
       - name: Prepare AnyKernel3 (64-bit tools)
@@ -57,39 +74,129 @@ jobs:
           git clone --depth=1 --branch arm64-tools https://github.com/osm0sis/AnyKernel3 AnyKernel3-arm64
           cp -f AnyKernel3-arm64/* AnyKernel3/tools/
           cp -f ci/anykernel.sh AnyKernel3/anykernel.sh
-          echo "AnyKernel3 ready:"; ls AnyKernel3/tools | head
+          cp -f ci/banner AnyKernel3/banner
+          echo "AnyKernel3 ready:"
+          ls -la AnyKernel3/tools | head
 
-      - name: Build kernel, DTB, boot images and AnyKernel3 zips
+      - name: Build kernel, DTB, boot images, AnyKernel3 zips and SHA-256
         env:
           PROFILES: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'both' }}
         run: bash ci/build.sh
 
-      - name: Compute release metadata
+      - name: Fetch patched vbmeta.img from a12s release
+        run: |
+          set -euo pipefail
+          VBMETA_BASE="https://github.com/a12s-dev/android_device_samsung_a12s/releases/download/vbmeta-a12s"
+          curl -fsSL -o ci-dist/vbmeta.img "${VBMETA_BASE}/vbmeta.img"
+          curl -fsSL -o ci-dist/vbmeta.img.sha256 "${VBMETA_BASE}/vbmeta.img.sha256"
+          (
+            cd ci-dist
+            sha256sum -c vbmeta.img.sha256
+            sha256sum vbmeta.img >> SHA256SUMS.txt
+          )
+
+      - name: Compute release metadata and changelog
         id: meta
         run: |
+          set -euo pipefail
           SHORT_SHA="${GITHUB_SHA::8}"
-          if [ "${{ github.event_name }}" = "push" ]; then
+          BUILD_DATE="$(date -u +%Y%m%d)"
+          BUILD_TS="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          KVER="$(sed -n 's/^VERSION = //p;s/^PATCHLEVEL = //p;s/^SUBLEVEL = //p' Makefile | paste -sd.)"
+          CLANG_VER="$(clang --version | head -n 1)"
+
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
-          else
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
             TAG="${{ inputs.tag }}"
+          else
+            TAG="vmuru-${BUILD_DATE}-${SHORT_SHA}"
           fi
-          [ -z "$TAG" ] && TAG="vmuru-${SHORT_SHA}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Release tag: $TAG"
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.prerelease }}" = "false" ]; then
+            IS_PRE="false"
+          else
+            IS_PRE="true"
+          fi
+
+          # Collect changelog since previous tag (or last 15 commits on first release)
+          PREV_TAG="$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            RANGE_LABEL="Changes since \`${PREV_TAG}\`"
+          else
+            RANGE_LABEL="Recent commits"
+          fi
+
+          mkdir -p ci-meta
+          NOTES="ci-meta/RELEASE_NOTES.md"
+          {
+            echo "## Vmuru Kernel \`${KVER}\` (\`${TAG}\`)"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Devices** | Samsung Galaxy A12s (\`SM-A127F/M\`) & Galaxy M12 (\`SM-M127F/G/N\`) |"
+            echo "| **SoC** | Exynos 850 (\`universal3830\`) |"
+            echo "| **Kernel Version** | \`Linux ${KVER}\` |"
+            echo "| **Branch / Commit** | \`${GITHUB_REF_NAME}\` @ \`${SHORT_SHA}\` |"
+            echo "| **Toolchain** | \`${CLANG_VER}\` |"
+            echo "| **Built** | ${BUILD_TS} |"
+            echo ""
+            echo "### Changelog (${RANGE_LABEL})"
+            echo ""
+            if [ -n "$PREV_TAG" ]; then
+              git log --no-merges --pretty=format:"- %s (\`%h\`)" "${PREV_TAG}..${GITHUB_SHA}" | grep -v '\[\(NO_BUILD\)\]' || echo "- Maintenance build (\`${SHORT_SHA}\`)"
+            else
+              git log --no-merges -n 15 --pretty=format:"- %s (\`%h\`)" "${GITHUB_SHA}" | grep -v '\[\(NO_BUILD\)\]' || echo "- Initial CI release (\`${SHORT_SHA}\`)"
+            fi
+            echo ""
+            echo ""
+            echo "### Artifacts & SHA-256 Checksums"
+            echo ""
+            echo "| File | Size | SHA-256 |"
+            echo "| :--- | ---: | :--- |"
+            for f in ci-dist/*.zip ci-dist/*-boot.img ci-dist/*-boot.tar ci-dist/vbmeta.img; do
+              [ -f "$f" ] || continue
+              fname="$(basename "$f")"
+              fsize="$(du -h "$f" | cut -f1)"
+              fhash="$(sha256sum "$f" | awk '{print $1}')"
+              echo "| \`${fname}\` | ${fsize} | \`${fhash}\` |"
+            done
+            echo ""
+            echo "### Companion Module — Vmuru Tuner"
+            echo ""
+            echo "Pair this kernel with the **[Vmuru Tuner KernelSU Module](https://github.com/a12s-dev/vmuru-module)** for a lightweight Material 3 WebUI to tune CPU/GPU/MIF/INT clocks, I/O, VM, TCP, audio gain, camera TDNR, and saveable boot profiles (Eco / Balanced / Perf / Gaming)."
+            echo ""
+            echo "### Flashing Instructions"
+            echo ""
+            echo "1. **AnyKernel3 (Recommended — keeps your ROM's ramdisk):** Flash \`*-AnyKernel3.zip\` in custom recovery (TWRP / OrangeFox) or a Kernel Flasher app and reboot."
+            echo "2. **Direct Boot Image:** Flash \`*-boot.img\` to the \`boot\` partition via recovery/fastboot, or flash \`*-boot.tar\` in Odin's **AP** slot."
+            echo "3. **Patched VBMeta (if coming from stock / AVB verification):** Flash \`vbmeta.img\` to \`vbmeta\` (or disable verification via \`fastboot flash --disable-verity --disable-verification vbmeta vbmeta.img\`)."
+            echo "4. **Companion Module (Optional):** Install the \`vmuru-module\` zip in KernelSU / SukiSU → **Modules → Install from storage**, reboot, and open its **WebUI**."
+            echo "5. **Verify Integrity:** Check downloaded files against \`SHA256SUMS.txt\` or the individual \`.sha256\` files."
+            echo ""
+            echo "> **Note:** Automated CI builds are published as **Pre-releases** by default until promoted to a stable release."
+          } > "$NOTES"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "kver=${KVER}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+          echo "=== Generated Release Notes ==="
+          cat "$NOTES"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vmuru-a12s
+          name: vmuru-${{ steps.meta.outputs.tag }}
           path: ci-dist/*
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish to GitHub Releases
+      - name: Publish GitHub Prerelease
         if: ${{ github.event_name == 'push' || inputs.publish }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Vmuru ${{ steps.meta.outputs.tag }}"
-          generate_release_notes: true
+          name: "Vmuru ${{ steps.meta.outputs.kver }} (${{ steps.meta.outputs.tag }})"
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          body_path: ci-meta/RELEASE_NOTES.md
           files: ci-dist/*
