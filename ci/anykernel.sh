@@ -12,8 +12,12 @@ device.name1=a12s
 device.name2=a12snsxx
 device.name3=SM-A127F
 device.name4=SM-A127M
-device.name5=
-supported.versions=16 17
+device.name5=m12
+device.name6=m12nsxx
+device.name7=SM-M127F
+device.name8=SM-M127G
+device.name9=SM-M127N
+supported.versions=
 supported.patchlevels=
 supported.vendorpatchlevels=
 '; }
@@ -30,12 +34,14 @@ PATCH_VBMETA_FLAG=auto;
 
 . tools/ak3-core.sh;
 
-ui_print "Installing Vmuru kernel for Galaxy A12s (SM-A127F)...";
+ui_print " ";
+ui_print " - Target: Samsung Exynos 850 (a12s / m12)";
+ui_print " - Flashing kernel Image + DTB (preserving ROM ramdisk)...";
 
 split_boot;
 flash_boot;
 
 ui_print " ";
-ui_print "Vmuru Kernel installed successfully";
-ui_print "Reboot to finish";
+ui_print " - Vmuru Kernel installed successfully!";
+ui_print " - Reboot to apply.";
 ui_print " ";

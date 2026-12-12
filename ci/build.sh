@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 #
-# Vmuru CI build (Samsung Galaxy A12s / Exynos 850 / SM-A127F)
+# Vmuru CI build (Samsung Galaxy A12s / M12 — Exynos 850)
 #
 #   kernel Image (per profile)  ->  Image-Vmuru-<ver>-<sha>-<prof>
 #   device DTB (wrapped)        ->  dtb-<prof>.img
 #   flashable boot image        ->  Vmuru-<ver>-<sha>-<prof>-boot.img (+ .tar, .sha256)
-#   universal AnyKernel3 zip    ->  Vmuru-<ver>-<sha>-<prof>-AnyKernel3.zip
+#   universal AnyKernel3 zip    ->  Vmuru-<ver>-<sha>-<prof>-AnyKernel3.zip (+ .sha256)
+#   consolidated checksums      ->  SHA256SUMS.txt
 #
 # Env knobs:
 #   PROFILES   both|perf|balanced   (default both)
@@ -28,6 +29,7 @@ BASE_BOOT="${BASE_BOOT:-$ROOT/ci/base_boot}"
 DTB_CFG="${DTB_CFG:-$ROOT/ci/exynos850.cfg}"
 TOOLS="${TOOLS:-$ROOT/ci/tools}"
 BOOT_PARTITION_SIZE="${BOOT_PARTITION_SIZE:-46137344}"
+PATCH_LEVEL="${PATCH_LEVEL:-$(date -u +%Y-%m)}"
 
 if [ -z "${CLANG_BIN:-}" ]; then
   if [ -x /usr/lib/llvm-18/bin/clang ]; then
@@ -114,7 +116,7 @@ for prof in $PROFILES; do
       --tags_offset 0x00000100 \
       --dtb_offset 0x00000000 \
       --os_version 17.0.0 \
-      --os_patch_level 2026-11 \
+      --os_patch_level "$PATCH_LEVEL" \
       --cmdline "" \
       -o "$boot_img"
     python3 "$TOOLS/avbtool.py" add_hash_footer \
@@ -141,11 +143,20 @@ for prof in $PROFILES; do
     cp "$dtb_img" "$ak/dtb"
     [ -f "$ROOT/ci/banner" ] && cp "$ROOT/ci/banner" "$ak/banner"
     sed -i "s|^kernel.string=.*|kernel.string=${BRAND} (${prof}) by varifocal|" "$ak/anykernel.sh"
-    ( cd "$ak" && zip -qr9 "$DIST/${BRAND}-${prof}-a12s.zip" . )
+    ak_zip="$DIST/${BRAND}-${prof}-AnyKernel3.zip"
+    ( cd "$ak" && zip -qr9 "$ak_zip" . )
+    ( cd "$DIST" && sha256sum "$(basename "$ak_zip")" > "$(basename "$ak_zip").sha256" )
   else
     echo "WARNING: AnyKernel3 template not found at $AK_TMPL — skipping zip"
   fi
 done
+
+# Consolidated SHA-256 manifest for all binary release artifacts
+(
+  cd "$DIST"
+  rm -f SHA256SUMS.txt
+  sha256sum *.img *.zip *.tar Image-* 2>/dev/null > SHA256SUMS.txt || true
+)
 
 echo "=== artifacts in $DIST ==="
 ls -lh "$DIST"
