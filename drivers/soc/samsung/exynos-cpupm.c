@@ -393,9 +393,7 @@ void enable_power_mode(int cpu, int type)
 
 		if (mode->type == type) {
 			atomic_dec(&mode->disable);
-			spin_unlock(&cpupm_lock);
-			awake_cpus(&mode->siblings);
-			return;
+			break;
 		}
 	}
 	spin_unlock(&cpupm_lock);

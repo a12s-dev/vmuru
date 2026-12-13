@@ -2929,10 +2929,10 @@ static irqreturn_t shmem_cp2ap_wakelock_handler(int irq, void *data)
 		}
 	} else if (req == 1) {
 		if (wake_lock_active(&mld->cp_wakelock)) {
-			mif_err("cp_wakelock already unlocked\n");
+			mif_err("cp_wakelock already locked\n");
 		} else {
-			wake_lock(&mld->cp_wakelock);
-			mif_err("cp_wakelock locked\n");
+			wake_lock_timeout(&mld->cp_wakelock, msecs_to_jiffies(30000));
+			mif_err("cp_wakelock locked (30s guard)\n");
 		}
 	} else {
 		mif_err("unsupported request: cp_wakelock\n");

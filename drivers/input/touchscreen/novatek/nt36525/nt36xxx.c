@@ -1691,7 +1691,7 @@ void nvt_ts_proximity_report(uint8_t *data)
 	switch (p_event_proximity->status) {
 		/* Case amount depends on the status amount */
 		case 0:
-			pr_info(true, &ts->client->dev,"Proximity State 0.\n");
+			input_info(true, &ts->client->dev, "Proximity State 0.\n");
 			/* Action have to be done, like notify DP to do something */
 			break;
 		case 1:
