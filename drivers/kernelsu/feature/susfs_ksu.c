@@ -47,11 +47,13 @@ void ksu_try_umount(const char *mnt, bool check_mnt, int flags, uid_t uid)
 	if (err)
 		return;
 
+	/* Only unmount real mount roots, never bind-mounted subpaths. */
 	if (path.dentry != path.mnt->mnt_root) {
 		path_put(&path);
 		return;
 	}
 
+	/* Skip real partition mounts when only module overlays should be hidden. */
 	if (check_mnt && strcmp(path.mnt->mnt_sb->s_type->name, "overlay") != 0) {
 		path_put(&path);
 		return;
@@ -69,6 +71,7 @@ void susfs_try_umount_all(uid_t uid)
 	ksu_try_umount("/vendor", true, 0, uid);
 	ksu_try_umount("/product", true, 0, uid);
 	ksu_try_umount("/odm", true, 0, uid);
+	/* Detach lazily so busy module files do not block app startup. */
 	ksu_try_umount("/data/adb/modules", false, MNT_DETACH, uid);
 }
 #endif
@@ -79,6 +82,7 @@ bool ksu_handle_susfs_prctl(int option, unsigned long arg2, unsigned long arg3,
 	if (likely(option != KERNEL_SU_OPTION))
 		return false;
 
+	/* Restrict SuSFS prctl commands to root callers. */
 	if (current_uid().val != 0)
 		return false;
 

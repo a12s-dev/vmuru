@@ -27,6 +27,7 @@ set_perm_recursive 0 0 755 644 $RAMDISK/*;
 set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
 }
 
+# Exynos 850 A12s/M12 are non-A/B; split_boot keeps the ROM ramdisk intact.
 BLOCK=/dev/block/by-name/boot;
 IS_SLOT_DEVICE=0;
 RAMDISK_COMPRESSION=auto;
