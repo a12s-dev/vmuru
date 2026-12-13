@@ -213,6 +213,15 @@ void __init dbg_snapshot_early_init_log_enabled(const char *name, int en)
 	for (i = 0; i < (int)ARRAY_SIZE(dss_log_items); i++) {
 		if (!strncmp(dss_log_items[i].name, name, strlen(name))) {
 			log_item = &dss_log_items[i];
+#ifdef CONFIG_MURU_PERF
+			/* Skip high-frequency scheduler/IRQ/idle/freq ring writes on perf builds. */
+			if (log_item->id == DSS_LOG_TASK_ID ||
+			    log_item->id == DSS_LOG_WORK_ID ||
+			    log_item->id == DSS_LOG_CPUIDLE_ID ||
+			    log_item->id == DSS_LOG_IRQ_ID ||
+			    log_item->id == DSS_LOG_FREQ_ID)
+				en = 0;
+#endif
 			log_item->entry.enabled = en;
 			pr_info("debug-snapshot: log item - %s is %sabled\n",
 					name, en ? "en" : "dis");
