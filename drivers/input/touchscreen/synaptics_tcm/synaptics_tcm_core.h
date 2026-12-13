@@ -88,8 +88,8 @@
 #define WATCHDOG_DELAY_MS 1000
 #endif
 
-#define HOST_DOWNLOAD_WAIT_MS 100
-#define HOST_DOWNLOAD_TIMEOUT_MS 5000
+#define HOST_DOWNLOAD_WAIT_MS 50
+#define HOST_DOWNLOAD_TIMEOUT_MS 1500
 
 #define LOGx(func, dev, log, ...) \
 	func(dev, "%s info: " log, __func__, ##__VA_ARGS__)

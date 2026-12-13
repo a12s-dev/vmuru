@@ -2736,17 +2736,9 @@ static int syna_tcm_resume(struct device *dev)
 
 	if (tcm_hcd->in_hdl_mode) {
 		if (!tcm_hcd->wakeup_gesture_enabled) {
-			int hdl_retry;
 			tcm_hcd->enable_irq(tcm_hcd, true, NULL);
-			for (hdl_retry = 0; hdl_retry < 3; hdl_retry++) {
-				retval = syna_tcm_wait_hdl(tcm_hcd);
-				if (retval >= 0)
-					break;
-				LOGE(tcm_hcd->pdev->dev.parent,
-						"Host download wait failed on resume (attempt %d/3), retrying\n",
-						hdl_retry + 1);
-				msleep(30 * (hdl_retry + 1));
-			}
+			/* syna_tcm_wait_hdl clears host_downloading on timeout, so retry via do_reset. */
+			retval = syna_tcm_wait_hdl(tcm_hcd);
 			if (retval < 0) {
 				LOGE(tcm_hcd->pdev->dev.parent,
 						"Failed to wait for completion of host download, forcing reset\n");

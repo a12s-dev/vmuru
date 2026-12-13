@@ -44,6 +44,8 @@
 
 static struct timeval start, end;
 const struct firmware *fw_entry = NULL;
+static const struct firmware *cached_fw_entry = NULL;
+static char cached_fw_name[64];
 static size_t fw_need_write_size = 0;
 static uint8_t *fwbuf = NULL;
 //UMS
@@ -299,7 +301,7 @@ return:
 *******************************************************/
 static void update_firmware_release(void)
 {
-	if (fw_entry) {
+	if (fw_entry && fw_entry != cached_fw_entry) {
 		release_firmware(fw_entry);
 	}
 
@@ -336,11 +338,21 @@ static int32_t update_firmware_request(const char *filename)
 			}
 		}
 
-		if(!ts->isUMS){
-			ret = request_firmware(&fw_entry, filename, &ts->client->dev);
-			if (ret) {
-			input_err(true, &ts->client->dev,"firmware load failed, ret=%d\n", ret);
-			goto request_fail;
+		if (!ts->isUMS) {
+			/* Reuse cached image to avoid eMMC I/O during display resume. */
+			if (cached_fw_entry && strncmp(cached_fw_name, filename, sizeof(cached_fw_name)) == 0) {
+				fw_entry = cached_fw_entry;
+			} else {
+				if (cached_fw_entry) {
+					release_firmware(cached_fw_entry);
+					cached_fw_entry = NULL;
+					cached_fw_name[0] = '\0';
+				}
+				ret = request_firmware(&fw_entry, filename, &ts->client->dev);
+				if (ret) {
+					input_err(true, &ts->client->dev, "firmware load failed, ret=%d\n", ret);
+					goto request_fail;
+				}
 			}
 		}
 
@@ -373,6 +385,10 @@ static int32_t update_firmware_request(const char *filename)
 
 			input_err(true, &ts->client->dev,"%s: fw_ver_bin = %02X%02X%02X%02X\n", __func__,
 				ts->fw_ver_bin[0], ts->fw_ver_bin[1], ts->fw_ver_bin[2], ts->fw_ver_bin[3]);
+			if (!ts->isUMS && fw_entry != cached_fw_entry) {
+				cached_fw_entry = fw_entry;
+				strlcpy(cached_fw_name, filename, sizeof(cached_fw_name));
+			}
 			break;
 		}
 
@@ -380,7 +396,10 @@ invalid:
 		if(ts->isUMS) {
 			input_info(true, &ts->client->dev,"%s UMS Update NO update_firmware_release\n", __func__);
 		} else {
-			input_info(true, &ts->client->dev,"%s BUILT-IN Update update_firmware_release\n", __func__);
+			if (fw_entry == cached_fw_entry) {
+				cached_fw_entry = NULL;
+				cached_fw_name[0] = '\0';
+			}
 			update_firmware_release();
 		}
 		if (!IS_ERR_OR_NULL(bin_map)) {
