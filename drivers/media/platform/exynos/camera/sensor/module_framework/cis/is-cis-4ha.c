@@ -41,6 +41,14 @@
 #include "is-cis-4ha-setB.h"
 
 #include "is-helper-i2c.h"
+#include "is-vender-specific.h"
+
+#if defined(CONFIG_VENDER_MCD_V2)
+extern const struct is_vender_rom_addr *vender_rom_addr[SENSOR_POSITION_MAX];
+#ifdef USE_DUALIZED_OTPROM_SENSOR
+extern const struct is_vender_rom_addr *vender_rom_addr_dualized[SENSOR_POSITION_MAX];
+#endif
+#endif
 
 #define SENSOR_NAME "S5K4HA"
 /* #define DEBUG_4HA_PLL */
@@ -1966,6 +1974,10 @@ int cis_4ha_probe(struct i2c_client *client,
 	struct is_device_sensor *device = NULL;
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	u32 sensor_id = 0;
+#if defined(CONFIG_VENDER_MCD_V2)
+	u32 rom_position = 0;
+	struct is_vender_specific *specific = NULL;
+#endif
 	char const *setfile;
 	struct device *dev;
 	struct device_node *dnode;
@@ -2022,6 +2034,38 @@ int cis_4ha_probe(struct i2c_client *client,
 	cis->device = 0;
 	cis->client = client;
 	sensor_peri->module->client = cis->client;
+
+#if defined(CONFIG_VENDER_MCD_V2)
+	if (of_property_read_bool(dnode, "use_sensor_otp")) {
+		ret = of_property_read_u32(dnode, "rom_position", &rom_position);
+		if (ret || rom_position >= SENSOR_POSITION_MAX) {
+			err("rom_position read failed(%d)", ret);
+		} else {
+			specific = core->vender.private_data;
+#ifdef USE_DUALIZED_OTPROM_SENSOR
+			if (of_property_read_bool(dnode, "dualized_sensor")) {
+				specific->dualized_rom_client[rom_position] = cis->client;
+				specific->dualized_sensor_id[rom_position] = SENSOR_NAME_S5K4HA;
+				specific->rom_data[rom_position].rom_type = ROM_TYPE_OTPROM;
+				specific->rom_data[rom_position].rom_valid = true;
+				if (vender_rom_addr_dualized[rom_position]) {
+					specific->dualized_rom_cal_map_addr[rom_position] = vender_rom_addr_dualized[rom_position];
+					probe_info("%s: rom_id=%d, dualized S5K4HA OTP registered\n", __func__, rom_position);
+				}
+			} else
+#endif
+			{
+				specific->rom_client[rom_position] = cis->client;
+				specific->rom_data[rom_position].rom_type = ROM_TYPE_OTPROM;
+				specific->rom_data[rom_position].rom_valid = true;
+				if (vender_rom_addr[rom_position]) {
+					specific->rom_cal_map_addr[rom_position] = vender_rom_addr[rom_position];
+					probe_info("%s: rom_id=%d, S5K4HA OTP registered\n", __func__, rom_position);
+				}
+			}
+		}
+	}
+#endif
 	cis->ctrl_delay = N_PLUS_TWO_FRAME;
 #ifdef USE_CAMERA_MIPI_CLOCK_VARIATION
 	cis->mipi_clock_index_cur = CAM_MIPI_NOT_INITIALIZED;
