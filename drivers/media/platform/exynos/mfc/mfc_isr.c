@@ -16,6 +16,7 @@
 #include "mfc_nal_q.h"
 #include "mfc_otf.h"
 #include "mfc_sync.h"
+#include "mfc_enc_param.h"
 
 #include "mfc_pm.h"
 #include "mfc_perf_measure.h"
@@ -817,7 +818,7 @@ static void __mfc_handle_stream_input(struct mfc_ctx *ctx)
 	if (enc_addr[0] == 0) {
 		mfc_debug(3, "no encoded src\n");
 
-		if (enc->fake_src && enc->params.num_b_frame) {
+		if (enc->fake_src && mfc_get_enc_bframe(ctx)) {
 			mfc_change_state(ctx, MFCINST_FINISHING);
 			enc->fake_src = 0;
 			mfc_debug(2, "clear fake_src and change to FINISHING\n");
@@ -1307,6 +1308,16 @@ static inline int __mfc_nal_q_irq(struct mfc_dev *dev,
 
 		ctx_num = nal_q_handle->nal_q_out_handle->nal_q_ctx;
 
+		if (ctx_num < 0 || ctx_num >= MFC_NUM_CONTEXTS ||
+		    !dev->ctx[ctx_num]) {
+			mfc_err_dev("[NALQ] Can't find ctx in nal q\n");
+			mfc_clear_int();
+			if (!nal_q_handle->nal_q_exception)
+				mfc_nal_q_clock_off(dev, nal_q_handle);
+			ret = 0;
+			break;
+		}
+
 		if (nal_q_handle->nal_q_exception)
 			mfc_set_bit(ctx_num, &dev->work_bits);
 
@@ -1315,10 +1326,7 @@ static inline int __mfc_nal_q_irq(struct mfc_dev *dev,
 		if (!nal_q_handle->nal_q_exception)
 			mfc_nal_q_clock_off(dev, nal_q_handle);
 
-		if (ctx_num < 0 || !dev->ctx[ctx_num])
-			mfc_err_dev("[NALQ] Can't find ctx in nal q\n");
-		else
-			mfc_ctx_ready_set_bit(dev->ctx[ctx_num], &dev->work_bits);
+		mfc_ctx_ready_set_bit(dev->ctx[ctx_num], &dev->work_bits);
 
 		ret = 0;
 		break;
