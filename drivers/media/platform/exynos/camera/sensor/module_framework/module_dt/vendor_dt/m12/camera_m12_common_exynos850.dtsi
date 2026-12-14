@@ -160,7 +160,7 @@
 						gpio_scenario = <GPIO_SCENARIO_ON>;
 
 						10 { pname = SEN_RST_LOW;	pin = <PIN_OUTPUT 0 500>;		gpio = SR846_RST;	};
-						20 { pname = "sr846_iovdd";	pin = <PIN_OUTPUT 1 500>;		gpio = SR846_IOVDD;	share = <SRT_ACQUIRE SHARED_PIN1 1>;}; /* CAM_VDDIO_1P8 */
+						20 { pname = "sr846_iovdd";	pin = <PIN_OUTPUT 1 500>;		gpio = SR846_IOVDD;	}; /* CAM_VDDIO_1P8 */
 						30 { pname = "sr846_ldo";	pin = <PIN_OUTPUT 1 0>;			gpio = SR846_LDO_EN;};
 						40 { pname = "mipi_sel1";	pin = <PIN_OUTPUT 1 1000>;		gpio = MIPI_SEL1;	}; /* MIPI Select 1 : RCAM3 & FRONT  */
 						50 { pname = MCLK_FUNC;		pin = <PIN_FUNCTION 1 500>;							};
@@ -183,7 +183,7 @@
 						50 { pname = MCLK_FUNC;		pin = <PIN_FUNCTION 1 500>;							};
 						60 { pname = MCLK_FUNC;		pin = <PIN_FUNCTION 0 500>;							};
 						70 { pname = "sr846_ldo";	pin = <PIN_OUTPUT 0 0>;			gpio = SR846_LDO_EN;};
-						80 { pname = "sr846_iovdd";	pin = <PIN_OUTPUT 0 500>;		gpio = SR846_IOVDD;	share = <SRT_RELEASE SHARED_PIN1 0>;}; /* CAM_VDDIO_1P8 */
+						80 { pname = "sr846_iovdd";	pin = <PIN_OUTPUT 0 500>;		gpio = SR846_IOVDD;	}; /* CAM_VDDIO_1P8 */
 						/* 40 ms low time for IO before EEPROM/OTPROM read */
 						90 { pname = DELAY;			pin = <PIN_NONE 0 40000>;							};
 

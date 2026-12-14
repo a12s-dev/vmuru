@@ -119,6 +119,7 @@ int scsc_log_in_dram_mmap_create(void)
 		class_create(THIS_MODULE, "scsc_log_in_dram_class");
 	if (IS_ERR(scsc_log_in_dram_class)) {
 		ret = PTR_ERR(scsc_log_in_dram_class);
+		scsc_log_in_dram_class = NULL;
 		goto error_class;
 	}
 
@@ -171,13 +172,25 @@ int scsc_log_in_dram_mmap_destroy(void)
 
 	pr_info("wlbt: in_dram. Free scsc_log_in_dram_ptr");
 
+	if (IS_ERR_OR_NULL(scsc_log_in_dram_ptr)) {
+		pr_info("wlbt: in_dram. scsc_log_in_dram_ptr is NULL\n");
+		return -ENOMEM;
+	}
+
 	vfree(scsc_log_in_dram_ptr);
 	scsc_log_in_dram_ptr = NULL;
+
+	if (IS_ERR_OR_NULL(scsc_log_in_dram_class)) {
+		pr_info("wlbt: in_dram. scsc_log_in_dram_class is not created.\n");
+		scsc_log_in_dram_class = NULL;
+		return -ENODEV;
+	}
 
 	device_destroy(scsc_log_in_dram_class, ram_dev_num);
 	for (i = 0; i < N_MINORS; i++)
 		cdev_del(&scsc_log_in_dram_dev[i]);
 	class_destroy(scsc_log_in_dram_class);
+	scsc_log_in_dram_class = NULL;
 	unregister_chrdev_region(ram_dev_num, N_MINORS);
 	return 0;
 }
