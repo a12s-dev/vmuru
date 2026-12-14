@@ -57,6 +57,14 @@ config NFC_PN547
 	  It is used by many services. NFC is fully controlled using I2C
 	  to communication.
 
+config NFC_FEATURE_SN100U
+	bool "NXP SN100U NFC feature"
+	depends on NFC_PN547
+	default n
+	help
+	  This option enables SN100U/SN100X feature flags and VEN_ALWAYS_ON
+	  handling in the NXP PN547 and P61 NFC drivers.
+
 config NFC_PN547_CLK_BBCLK2
 	bool "NXP PN547 NFC CLOCK Controller"
 	depends on NFC_PN547
