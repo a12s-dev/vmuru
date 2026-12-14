@@ -267,11 +267,6 @@ int fvmap_set_raw_voltage_table(unsigned int id, int uV)
 	num_of_lv = fvmap_header[idx].num_of_lv;
 	if (num_of_lv < 0)
 		return -EINVAL;
-	if (num_of_lv > ARRAY_SIZE(table)) {
-		pr_warn("%s: clamping num_of_lv (%d -> %zu) for id %u\n",
-			__func__, num_of_lv, ARRAY_SIZE(table), id);
-		num_of_lv = ARRAY_SIZE(table);
-	}
 
 	for (i = 0; i < num_of_lv; i++)
 		fv_table->table[i].volt += uV;
