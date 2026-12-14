@@ -1510,10 +1510,8 @@ static ssize_t aw8896_dsp_store(struct device *dev,
 			aw8896_smartpa_cfg(aw8896, false);
 			aw8896_smartpa_cfg(aw8896, true);
 		} else {
-			count += snprintf((char *)(buf+count),
-				PAGE_SIZE-count,
-				"aw8896 plls=%d, no iis signal\n",
-				reg_val&AW8896_BIT_SYSST_PLLS);
+			dev_warn(dev, "aw8896 plls=%d, no iis signal\n",
+				 reg_val & AW8896_BIT_SYSST_PLLS);
 		}
 	} else {
 		aw8896_dsp_enable(aw8896, false);
@@ -1799,7 +1797,8 @@ int aw8896_i2c_probe(struct i2c_client *i2c, const struct i2c_device_id *id)
 	return 0;
 
 err_sysfs:
-	devm_free_irq(&i2c->dev, gpio_to_irq(aw8896->irq_gpio), aw8896);
+	if (gpio_is_valid(aw8896->irq_gpio))
+		devm_free_irq(&i2c->dev, gpio_to_irq(aw8896->irq_gpio), aw8896);
 err_irq:
 	snd_soc_unregister_component(&i2c->dev);
 err_register_codec:
@@ -1836,7 +1835,10 @@ int aw8896_i2c_remove(struct i2c_client *i2c)
 
 	pr_info("%s enter\n", __func__);
 
-	if (gpio_to_irq(aw8896->irq_gpio))
+	sysfs_remove_group(&i2c->dev.kobj, &aw8896_attribute_group);
+	cancel_work_sync(&aw8896->start_work);
+
+	if (gpio_is_valid(aw8896->irq_gpio))
 		devm_free_irq(&i2c->dev, gpio_to_irq(aw8896->irq_gpio), aw8896);
 
 	snd_soc_unregister_component(&i2c->dev);
