@@ -234,6 +234,9 @@ struct nvt_ts_data {
 
 //	struct delayed_work work_read_info;
 	struct delayed_work work_print_info;
+	struct workqueue_struct *resume_wq;
+	struct work_struct resume_work;
+	atomic_t fb_suspended;
 	u32 print_info_cnt_open;
 	u32 print_info_cnt_release;
 	u16 print_info_currnet_mode;

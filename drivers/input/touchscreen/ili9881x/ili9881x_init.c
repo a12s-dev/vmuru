@@ -881,6 +881,85 @@ static int ilitek_vbus_notification(struct notifier_block *nb,
 }
 #endif
 
+#ifdef CONFIG_FB
+static void ilitek_fb_suspend_work(struct work_struct *work)
+{
+	if (!ilits->boot)
+		return;
+
+	if (ili_sleep_handler(TP_EARLY_SUSPEND) < 0)
+		input_err(true, ilits->dev, "%s TP suspend failed\n", __func__);
+}
+
+static void ilitek_fb_resume_work(struct work_struct *work)
+{
+	if (!ilits->boot || ilits->ddi_rest_done ||
+	    ilits->sleep_handler_mode == TP_RESUME)
+		return;
+
+	if (ili_sleep_handler(TP_RESUME) < 0)
+		input_err(true, ilits->dev, "%s TP resume failed\n", __func__);
+}
+
+static int ilitek_fb_notifier_callback(struct notifier_block *self,
+					       unsigned long event, void *data)
+{
+	struct fb_event *evdata = data;
+	int *blank;
+
+	if (!evdata || !evdata->data || !ilits)
+		return 0;
+
+	blank = evdata->data;
+
+	if (event == FB_EARLY_EVENT_BLANK) {
+		if (*blank == FB_BLANK_POWERDOWN) {
+			if (ilits->fb_wq) {
+				cancel_work_sync(&ilits->fb_resume_work);
+				queue_work(ilits->fb_wq, &ilits->fb_suspend_work);
+			} else {
+				ili_sleep_handler(TP_EARLY_SUSPEND);
+			}
+		} else if (*blank == FB_BLANK_UNBLANK) {
+			if (ilits->fb_wq)
+				cancel_work_sync(&ilits->fb_suspend_work);
+			if (ilits->boot &&
+			    ilits->screen_off_sate != TP_EARLY_RESUME &&
+			    ilits->screen_off_sate != TP_RESUME)
+				ili_sleep_handler(TP_EARLY_RESUME);
+		}
+	} else if (event == FB_EVENT_BLANK) {
+		if (*blank == FB_BLANK_UNBLANK && !ilits->ddi_rest_done) {
+			if (ilits->fb_wq) {
+				cancel_work_sync(&ilits->fb_suspend_work);
+				queue_work(ilits->fb_wq, &ilits->fb_resume_work);
+			} else {
+				ili_sleep_handler(TP_RESUME);
+			}
+		}
+	}
+
+	return 0;
+}
+
+static void ilitek_plat_fb_deinit(void)
+{
+	if (!ilits)
+		return;
+
+	if (ilits->fb_notif.notifier_call) {
+		fb_unregister_client(&ilits->fb_notif);
+		ilits->fb_notif.notifier_call = NULL;
+	}
+	if (ilits->fb_wq) {
+		cancel_work_sync(&ilits->fb_resume_work);
+		cancel_work_sync(&ilits->fb_suspend_work);
+		destroy_workqueue(ilits->fb_wq);
+		ilits->fb_wq = NULL;
+	}
+}
+#endif
+
 static int ilitek_plat_probe(void)
 {
 	int ret;
@@ -939,6 +1018,26 @@ static int ilitek_plat_probe(void)
 			VBUS_NOTIFY_DEV_CHARGER);
 #endif
 
+#ifdef CONFIG_FB
+	ilits->fb_wq = alloc_ordered_workqueue("ili_fb_wq",
+					     WQ_HIGHPRI | WQ_MEM_RECLAIM);
+	if (!ilits->fb_wq) {
+		input_err(true, ilits->dev, "%s allocate ili_fb_wq failed\n", __func__);
+	} else {
+		INIT_WORK(&ilits->fb_resume_work, ilitek_fb_resume_work);
+		INIT_WORK(&ilits->fb_suspend_work, ilitek_fb_suspend_work);
+		ilits->fb_notif.notifier_call = ilitek_fb_notifier_callback;
+		ret = fb_register_client(&ilits->fb_notif);
+		if (ret < 0) {
+			input_err(true, ilits->dev, "%s fb_register_client failed, ret = %d\n",
+				  __func__, ret);
+			ilits->fb_notif.notifier_call = NULL;
+			destroy_workqueue(ilits->fb_wq);
+			ilits->fb_wq = NULL;
+		}
+	}
+#endif
+
 	input_info(true, ilits->dev, "%s ILITEK Driver loaded successfully!", __func__);
 	return 0;
 }
@@ -946,6 +1045,10 @@ static int ilitek_plat_probe(void)
 static int ilitek_tp_pm_suspend(struct device *dev)
 {
 	input_info(false, ilits->dev, "%s CALL BACK TP PM SUSPEND", __func__);
+#ifdef CONFIG_FB
+	if (ilits->fb_wq)
+		flush_workqueue(ilits->fb_wq);
+#endif
 	ilits->pm_suspend = true;
 	reinit_completion(&ilits->pm_completion);
 	return 0;
@@ -962,6 +1065,9 @@ static int ilitek_tp_pm_resume(struct device *dev)
 static int ilitek_plat_remove(void)
 {
 	input_info(true, ilits->dev, "%s remove plat dev\n", __func__);
+#ifdef CONFIG_FB
+	ilitek_plat_fb_deinit();
+#endif
 #if SPRD_SYSFS_SUSPEND_RESUME
 	ili_sysfs_remove_device(ilits->dev);
 #endif
@@ -972,6 +1078,9 @@ static int ilitek_plat_remove(void)
 static int ilitek_plat_shutdown(void)
 {
 	input_info(true, ilits->dev, "%s shutdown plat dev\n", __func__);
+#ifdef CONFIG_FB
+	ilitek_plat_fb_deinit();
+#endif
 
 	ili_dev_remove();
 
@@ -1011,6 +1120,9 @@ static int __init ilitek_plat_dev_init(void)
 static void __exit ilitek_plat_dev_exit(void)
 {
 	input_info(true, ilits->dev, "%s remove plat dev\n", __func__);
+#ifdef CONFIG_FB
+	ilitek_plat_fb_deinit();
+#endif
 	ili_dev_remove();
 }
 

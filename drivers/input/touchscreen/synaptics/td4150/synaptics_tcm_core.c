@@ -2703,8 +2703,8 @@ static int syna_tcm_resume(struct device *dev)
 		retval = syna_tcm_wait_hdl(tcm_hcd);
 		if (retval < 0) {
 			input_err(true, tcm_hcd->pdev->dev.parent,
-				"Failed to wait for completion of host download\n");
-			goto exit;
+				"Failed to wait for completion of host download, forcing reset\n");
+			goto do_reset;
 		}
 		goto mod_resume;
 	} else {
