@@ -265,6 +265,13 @@ int fvmap_set_raw_voltage_table(unsigned int id, int uV)
 	fvmap_header = sram_fvmap_base;
 	fv_table = sram_fvmap_base + fvmap_header[idx].o_ratevolt;
 	num_of_lv = fvmap_header[idx].num_of_lv;
+	if (num_of_lv < 0)
+		return -EINVAL;
+	if (num_of_lv > ARRAY_SIZE(table)) {
+		pr_warn("%s: clamping num_of_lv (%d -> %zu) for id %u\n",
+			__func__, num_of_lv, ARRAY_SIZE(table), id);
+		num_of_lv = ARRAY_SIZE(table);
+	}
 
 	for (i = 0; i < num_of_lv; i++)
 		fv_table->table[i].volt += uV;
@@ -308,6 +315,13 @@ int fvmap_get_raw_voltage_table(unsigned int id)
 	fvmap_header = sram_fvmap_base;
 	fv_table = sram_fvmap_base + fvmap_header[idx].o_ratevolt;
 	num_of_lv = fvmap_header[idx].num_of_lv;
+	if (num_of_lv < 0)
+		return -EINVAL;
+	if (num_of_lv > ARRAY_SIZE(table)) {
+		pr_warn("%s: clamping num_of_lv (%d -> %zu) for id %u\n",
+			__func__, num_of_lv, ARRAY_SIZE(table), id);
+		num_of_lv = ARRAY_SIZE(table);
+	}
 
 	for (i = 0; i < num_of_lv; i++)
 		table[i] = fv_table->table[i].volt;
@@ -515,6 +529,8 @@ int fvmap_init(void __iomem *sram_base)
 	struct kobject *kobj;
 
 	map_base = kzalloc(FVMAP_SIZE, GFP_KERNEL);
+	if (!map_base)
+		return -ENOMEM;
 
 	fvmap_base = map_base;
 	sram_fvmap_base = sram_base;
@@ -523,8 +539,10 @@ int fvmap_init(void __iomem *sram_base)
 
 	/* percent margin for each doamin at runtime */
 	kobj = kobject_create_and_add("percent_margin", power_kobj);
-	if (!kobj)
+	if (!kobj) {
 		pr_err("Fail to create percent_margin kboject\n");
+		return 0;
+	}
 
 	if (sysfs_create_group(kobj, &percent_margin_group))
 		pr_err("Fail to create percent_margin group\n");
