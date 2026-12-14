@@ -249,7 +249,7 @@
 						10 { pname = SEN_RST_LOW; 	pin = <PIN_OUTPUT 0 500>; 		gpio = S5K4HA_RST; 	};
 						20 { pname = "s5k4ha_avdd"; pin = <PIN_OUTPUT 1 0>; 		gpio = S5K4HA_AVDD;	};
 						30 { pname = "s5k4ha_dvdd"; 	pin = <PIN_OUTPUT 1 0>; 	gpio = S5K4HA_DVDD;	};
-						40 { pname = "s5k4ha_iovdd";	pin = <PIN_OUTPUT 1 1000>; 	gpio = S5K4HA_IOVDD;	share = <SRT_ACQUIRE SHARED_PIN1 1>;}; /* CAM_VDDIO_1P8 */
+						40 { pname = "s5k4ha_iovdd";	pin = <PIN_OUTPUT 1 1000>; 	gpio = S5K4HA_IOVDD;	};
 						50 { pname = SEN_RST_HIGH; 	pin = <PIN_OUTPUT 1 1000>;		gpio = S5K4HA_RST; 	};
 						60 { pname = MCLK_FUNC;		pin = <PIN_FUNCTION 2 500>; 					};
 						70 { pname = MCLK_GPIO;		pin = <PIN_MCLK 1 0>; 						};
@@ -266,7 +266,7 @@
 						40 { pname = MCLK_FUNC; 	pin = <PIN_FUNCTION 1 500>; 					};
 						50 { pname = MCLK_FUNC; 	pin = <PIN_FUNCTION 0 0>; 					};
 						60 { pname = SEN_RST_LOW; 	pin = <PIN_OUTPUT 0 1000>; 			gpio = S5K4HA_RST; 	};
-						70 { pname = "s5k4ha_iovdd"; 	pin = <PIN_OUTPUT 0 0>; 		gpio = S5K4HA_IOVDD;	share = <SRT_RELEASE SHARED_PIN1 0>;}; /* CAM_VDDIO_1P8 */
+						70 { pname = "s5k4ha_iovdd"; 	pin = <PIN_OUTPUT 0 0>; 		gpio = S5K4HA_IOVDD;	}; /* CAM_VDDIO_1P8 */
 						80 { pname = "s5k4ha_dvdd"; 	pin = <PIN_OUTPUT 0 0>; 		gpio = S5K4HA_DVDD;	}; /* RCAM3_DVDD_1P2 */
 						90 { pname = "s5k4ha_avdd"; 	pin = <PIN_OUTPUT 0 1000>; 	gpio = S5K4HA_AVDD;	}; /* RCAM3_AVDD_2P8 */
 						/* 40 ms low time for IO before EEPROM/OTPROM read */
