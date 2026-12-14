@@ -29,15 +29,8 @@
 #include <linux/version_compat_defs.h>
 
 #ifndef MALI_STRIP_KBASE_DEVELOPMENT
-/* Development builds need to test instrumentation and enable unprivileged
- * processes to acquire timeline streams, in order to avoid complications
- * with configurations across multiple platforms and systems.
- *
- * Release builds, instead, shall deny access to unprivileged processes
- * because there are no use cases where they are allowed to acquire timeline
- * streams, unless they're given special permissions by a privileged process.
- */
-static int kbase_unprivileged_global_profiling = 1;
+/* Default-deny unprivileged timeline acquisition (CVE-2023-26083). */
+static int kbase_unprivileged_global_profiling;
 #else
 static int kbase_unprivileged_global_profiling;
 #endif

@@ -190,10 +190,11 @@ int kbase_timeline_io_acquire(struct kbase_device *kbdev, u32 flags)
 	u32 timeline_flags = TLSTREAM_ENABLED | flags;
 	struct kbase_timeline *timeline = kbdev->timeline;
 
-	if (!atomic_cmpxchg(timeline->timeline_flags, 0, timeline_flags)) {
-		int rcode;
 	if (!timeline_is_permitted())
 		return -EPERM;
+
+	if (!atomic_cmpxchg(timeline->timeline_flags, 0, timeline_flags)) {
+		int rcode;
 
 #if MALI_USE_CSF
 		if (flags & BASE_TLSTREAM_ENABLE_CSFFW_TRACEPOINTS) {

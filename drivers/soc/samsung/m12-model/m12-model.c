@@ -31,6 +31,8 @@ static const struct m12_model {
 	MODEL("SM-M127F", sm_m127f),
 	MODEL("SM-M127G", sm_m127g),
 	MODEL("SM-M127N", sm_m127n),
+	MODEL("SM-F127F", sm_m127f),
+	MODEL("SM-F127G", sm_m127g),
 };
 
 static char em_model[32] __initdata;

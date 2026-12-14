@@ -42,6 +42,7 @@
 
 int nvt_ts_sec_fn_init(struct nvt_ts_data *ts);
 void nvt_ts_sec_fn_remove(struct nvt_ts_data *ts);
+static void nvt_ts_resume_work(struct work_struct *work);
 
 #if NVT_TOUCH_ESD_PROTECT
 static struct delayed_work nvt_esd_check_work;
@@ -2262,6 +2263,16 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 #endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	INIT_DELAYED_WORK(&ts->work_print_info, nvt_print_info_work);
+	atomic_set(&ts->fb_suspended, 0);
+	ts->resume_wq = alloc_workqueue("nvt_resume_wq",
+					WQ_HIGHPRI | WQ_UNBOUND | WQ_MEM_RECLAIM,
+					1);
+	if (!ts->resume_wq) {
+		input_err(true, &client->dev, "nvt_resume_wq create workqueue failed\n");
+		ret = -ENOMEM;
+		goto err_create_nvt_resume_wq_failed;
+	}
+	INIT_WORK(&ts->resume_work, nvt_ts_resume_work);
 
 	//---set device node---
 #if NVT_TOUCH_PROC
@@ -2362,6 +2373,12 @@ err_flash_proc_init_failed:
 	}
 err_create_nvt_esd_check_wq_failed:
 #endif
+	if (ts->resume_wq) {
+		cancel_work_sync(&ts->resume_work);
+		destroy_workqueue(ts->resume_wq);
+		ts->resume_wq = NULL;
+	}
+err_create_nvt_resume_wq_failed:
 #if BOOT_UPDATE_FIRMWARE
 	if (nvt_fwu_wq) {
 		cancel_delayed_work_sync(&ts->nvt_fwu_work);
@@ -2441,6 +2458,12 @@ static int32_t nvt_ts_remove(struct spi_device *client)
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	unregister_early_suspend(&ts->early_suspend);
 #endif
+
+	if (ts->resume_wq) {
+		cancel_work_sync(&ts->resume_work);
+		destroy_workqueue(ts->resume_wq);
+		ts->resume_wq = NULL;
+	}
 
 	nvt_ts_sec_fn_remove(ts);
 
@@ -2537,6 +2560,12 @@ static void nvt_ts_shutdown(struct spi_device *client)
 	unregister_early_suspend(&ts->early_suspend);
 #endif
 
+	if (ts->resume_wq) {
+		cancel_work_sync(&ts->resume_work);
+		destroy_workqueue(ts->resume_wq);
+		ts->resume_wq = NULL;
+	}
+
 	nvt_ts_sec_fn_remove(ts);
 
 #if NVT_TOUCH_MP
@@ -2622,6 +2651,10 @@ static int32_t nvt_ts_suspend(struct device *dev)
 #if MT_PROTOCOL_B
 	uint32_t i = 0;
 #endif
+
+	atomic_set(&ts->fb_suspended, 1);
+	if (ts->resume_wq)
+		cancel_work_sync(&ts->resume_work);
 
 	if (ts->power_status == POWER_OFF_STATUS || ts->power_status == LP_MODE_STATUS) {
 		input_info(true, &ts->client->dev, "Touch is already suspend(%d)\n", ts->power_status);
@@ -2749,14 +2782,20 @@ static int32_t nvt_ts_resume(struct device *dev)
 	u8 buf[3] = {0};
 #endif
 
-	if (ts->power_status == POWER_ON_STATUS) {
-		input_info(true, &ts->client->dev, "%s: Touch is already resume\n", __func__);
+	if (ts->power_status == POWER_ON_STATUS || atomic_read(&ts->fb_suspended)) {
+		input_info(true, &ts->client->dev, "%s: Skip resume (status=%d, suspended=%d)\n",
+			__func__, ts->power_status, atomic_read(&ts->fb_suspended));
 		return 0;
 	}
 	
 	input_info(true, &ts->client->dev,"%s : start\n",__func__);
 
 	mutex_lock(&ts->lock);
+
+	if (ts->power_status == POWER_ON_STATUS || atomic_read(&ts->fb_suspended)) {
+		mutex_unlock(&ts->lock);
+		return 0;
+	}
 
 	pinctrl_configure(ts, true);
 
@@ -2795,7 +2834,8 @@ static int32_t nvt_ts_resume(struct device *dev)
 
 	mutex_unlock(&ts->lock);
 
-	nvt_irq_enable(true);
+	if (!atomic_read(&ts->fb_suspended) && ts->power_status == POWER_ON_STATUS)
+		nvt_irq_enable(true);
 
 	cancel_delayed_work(&ts->work_print_info);
 	ts->print_info_cnt_open = 0;
@@ -2805,6 +2845,13 @@ static int32_t nvt_ts_resume(struct device *dev)
 	input_info(true, &ts->client->dev,"%s : end\n",__func__);
 
 	return 0;
+}
+
+static void nvt_ts_resume_work(struct work_struct *work)
+{
+	struct nvt_ts_data *ts_work = container_of(work, struct nvt_ts_data, resume_work);
+
+	nvt_ts_resume(&ts_work->client->dev);
 }
 
 
@@ -2825,12 +2872,17 @@ static int nvt_drm_notifier_callback(struct notifier_block *self, unsigned long 
 		if (event == MSM_DRM_EARLY_EVENT_BLANK) {
 			if (*blank == MSM_DRM_BLANK_POWERDOWN) {
 				input_info(true, &ts->client->dev,"event=%lu, *blank=%d\n", event, *blank);
+				atomic_set(&ts->fb_suspended, 1);
 				nvt_ts_suspend(&ts->client->dev);
 			}
 		} else if (event == MSM_DRM_EVENT_BLANK) {
 			if (*blank == MSM_DRM_BLANK_UNBLANK) {
 				input_info(true, &ts->client->dev,"event=%lu, *blank=%d\n", event, *blank);
-				nvt_ts_resume(&ts->client->dev);
+				atomic_set(&ts->fb_suspended, 0);
+				if (ts->resume_wq)
+					queue_work(ts->resume_wq, &ts->resume_work);
+				else
+					nvt_ts_resume(&ts->client->dev);
 			}
 		}
 	}
@@ -2849,16 +2901,22 @@ static int nvt_fb_notifier_callback(struct notifier_block *self, unsigned long e
 		blank = evdata->data;
 		if (*blank == FB_BLANK_POWERDOWN) {
 			input_info(true, &ts->client->dev,"event=%lu, *blank=%d\n", event, *blank);
+			atomic_set(&ts->fb_suspended, 1);
 			nvt_ts_suspend(&ts->client->dev);
 		} else if (*blank == FB_BLANK_UNBLANK) {
 			input_info(true, &ts->client->dev,"event=%lu, *blank=%d\n", event, *blank);
+			atomic_set(&ts->fb_suspended, 0);
 			nvt_ts_early_resume(&ts->client->dev);
 		}
 	} else if (evdata && evdata->data && event == FB_EVENT_BLANK) {
 		blank = evdata->data;
 		if (*blank == FB_BLANK_UNBLANK) {
 			input_info(true, &ts->client->dev,"event=%lu, *blank=%d\n", event, *blank);
-			nvt_ts_resume(&ts->client->dev);
+			atomic_set(&ts->fb_suspended, 0);
+			if (ts->resume_wq)
+				queue_work(ts->resume_wq, &ts->resume_work);
+			else
+				nvt_ts_resume(&ts->client->dev);
 		}
 	}
 

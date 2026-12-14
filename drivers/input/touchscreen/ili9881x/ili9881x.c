@@ -54,6 +54,8 @@ static void ilitek_resume_by_ddi_work(struct work_struct *work)
 	ili_wq_ctrl(WQ_ESD, ENABLE);
 	ili_wq_ctrl(WQ_BAT, ENABLE);
 	ilits->tp_suspend = false;
+	ilits->power_status = POWER_ON_STATUS;
+	ilits->sleep_handler_mode = TP_RESUME;
 	mutex_unlock(&ilits->touch_mutex);
 }
 

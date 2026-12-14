@@ -88,6 +88,11 @@
 #include <linux/of_gpio.h>
 #endif
 
+#ifdef CONFIG_FB
+#include <linux/notifier.h>
+#include <linux/fb.h>
+#endif
+
 #ifdef CONFIG_VBUS_NOTIFIER
 #include <linux/notifier.h>
 #include <linux/vbus_notifier.h>
@@ -930,6 +935,12 @@ struct ilitek_ts_data {
 /*  add_for_charger_end  */
 #endif
 #endif
+#ifdef CONFIG_FB
+	struct notifier_block fb_notif;
+	struct workqueue_struct *fb_wq;
+	struct work_struct fb_resume_work;
+	struct work_struct fb_suspend_work;
+#endif
 	struct mutex touch_mutex;
 	struct mutex debug_mutex;
 	struct mutex debug_read_mutex;
@@ -1113,6 +1124,7 @@ struct ilitek_ts_data {
 	bool incell_power_state;
 	bool signing;
 	char mp_ini_path[MP_INI_PATH_MAX][INI_PATH_SIZE];
+
 #ifdef CONFIG_VBUS_NOTIFIER
 	struct notifier_block vbus_nb;
 	int usb_plug_status;

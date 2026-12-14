@@ -11,6 +11,8 @@
  */
 
 #include <linux/i2c.h>
+#include <linux/gpio.h>
+#include <linux/of_gpio.h>
 
 #include "is-sec-define.h"
 #include "is-vender-specific.h"
@@ -2571,11 +2573,25 @@ static int is_sec_detect_dualized_front(int position)
 	}
 
 	if (dual_client) {
+		int gpio_reset = of_get_named_gpio(dual_client->dev.of_node,
+						   "gpio_reset", 0);
+
+		if (gpio_is_valid(gpio_reset) &&
+		    !gpio_request_one(gpio_reset, GPIOF_OUT_INIT_LOW,
+				      "S5K4HA_XRESET_LOW")) {
+			usleep_range(1000, 1500);
+			gpio_set_value(gpio_reset, 1);
+			usleep_range(2000, 2500);
+			gpio_free(gpio_reset);
+		}
+
 		is_i2c_config(dual_client, true);
 		msleep(5);
 		model_id = 0;
 		ret = is_sensor_read16(dual_client, 0x0000, &model_id);
-		if (!ret && model_id != 0) {
+		/* S5K4HA chip IDs observed across Samsung variants: 0x48AB, 0x48AC, 0x48A1 */
+		if (!ret && model_id != 0x0000 && model_id != 0xFFFF &&
+		    (model_id & 0xFFF0) == 0x48A0) {
 			specific->sensor_id[position] = specific->dualized_sensor_id[position]
 				? specific->dualized_sensor_id[position] : SENSOR_NAME_S5K4HA;
 			specific->rom_client[position] = dual_client;

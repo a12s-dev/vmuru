@@ -155,8 +155,13 @@ int asv_table_init(void)
 	p_table = (unsigned int *)&id_tbl;
 
 	regs = (unsigned int *)ioremap(ID_TABLE_BASE, ID_INFO_ADDR_CNT * sizeof(int));
-	for(i = 0; i < ID_INFO_ADDR_CNT; i++)
+	if (!regs)
+		return -ENOMEM;
+
+	for (i = 0; i < ID_INFO_ADDR_CNT; i++)
 		*(p_table + i) = (unsigned int)regs[i];
+
+	iounmap(regs);
 
 	pr_info("asv_table_version : %d\n", asv_tbl.asv_table_version);
 	pr_info("  littlecpu grp : %d\n", asv_tbl.littlecpu_asv_group);
