@@ -211,6 +211,7 @@ enum mfc_vb_flag {
 	MFC_FLAG_DISP_RES_CHANGE	= 7,
 	MFC_FLAG_UNCOMP			= 8,
 	MFC_FLAG_FRAMERATE_CH		= 9,
+	MFC_FLAG_ENC_SRC_FAKE		= 27,
 	MFC_FLAG_CSD			= 29,
 	MFC_FLAG_EMPTY_DATA		= 30,
 	MFC_FLAG_LAST_FRAME		= 31,
@@ -1591,6 +1592,8 @@ struct mfc_enc {
 	unsigned int buf_full;
 
 	int sbwc_option;
+
+	int fake_src;
 
 	int stored_tag;
 	int roi_index;
