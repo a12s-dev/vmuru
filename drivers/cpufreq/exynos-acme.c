@@ -323,7 +323,7 @@ static int exynos_cpufreq_driver_init(struct cpufreq_policy *policy)
 static unsigned int exynos_cpufreq_resolve(struct cpufreq_policy *policy,
 						unsigned int target_freq)
 {
-	unsigned int index;
+	int index;
 
 	index = cpufreq_frequency_table_target(policy, target_freq, CPUFREQ_RELATION_L);
 	if (index < 0) {
@@ -366,9 +366,10 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	}
 
 	if (domain->old != get_freq(domain)) {
-		pr_err("oops, inconsistency between domain->old:%d, real clk:%d\n",
-			domain->old, get_freq(domain));
-		BUG_ON(1);
+		unsigned int real_freq = get_freq(domain);
+		pr_warn_once("cpufreq: domain->old(%u) != real clk(%u), resyncing\n",
+			domain->old, real_freq);
+		domain->old = real_freq;
 	}
 
 	resolve_freq = exynos_cpufreq_resolve(policy, target_freq);
@@ -385,6 +386,11 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 		if (opp == ERR_PTR(-ERANGE))
 			opp = dev_pm_opp_find_freq_floor(dev, &freq_khz);
 	}
+	if (IS_ERR(opp)) {
+		ret = PTR_ERR(opp);
+		goto out;
+	}
+	dev_pm_opp_put(opp);
 
 	target_freq = (freq_khz / 1000);
 

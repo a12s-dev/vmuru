@@ -1079,7 +1079,10 @@ static irqreturn_t exynos_tmu_irq(int irq, void *id)
 	struct exynos_tmu_data *data = id;
 
 	disable_irq_nosync(irq);
-	schedule_work(&data->irq_work);
+	if (thermal_irq_wq)
+		queue_work(thermal_irq_wq, &data->irq_work);
+	else
+		schedule_work(&data->irq_work);
 
 	return IRQ_HANDLED;
 }
@@ -1747,7 +1750,7 @@ struct exynos_tmu_data *gpu_thermal_data;
 static int exynos_tmu_probe(struct platform_device *pdev)
 {
 	struct exynos_tmu_data *data;
-	struct workqueue_attrs attr;
+	struct workqueue_attrs attr = { 0 };
 	unsigned int ctrl;
 	int ret;
 	struct kobject *kobj;

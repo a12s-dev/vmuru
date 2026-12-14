@@ -387,7 +387,6 @@ static void dequeue_policy(struct acpm_ipc_ch *channel)
 		front = __raw_readl(channel->rx_ch.front);
 	}
 
-	acpm_log_print();
 	spin_unlock(&channel->rx_lock);
 }
 
@@ -512,7 +511,7 @@ int __acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg, bool w
 	u64 timeout, now;
 	u32 retry_cnt = 0;
 
-	if (channel_id >= acpm_ipc->num_channels && !cfg)
+	if (channel_id >= acpm_ipc->num_channels || !cfg)
 		return -EIO;
 
 	channel = &acpm_ipc->channel[channel_id];
@@ -619,7 +618,7 @@ retry:
 			BUG_ON(timeout_flag);
 		}
 
-		if (!is_acpm_stop_log)
+		if (!is_acpm_stop_log && acpm_debug->debug_log_level)
 			queue_work(update_log_wq, &acpm_debug->update_log_work);
 	}
 

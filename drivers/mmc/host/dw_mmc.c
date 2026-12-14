@@ -301,7 +301,7 @@ static void dw_mci_qos_get(struct dw_mci *host)
 
 static void dw_mci_qos_put(struct dw_mci *host)
 {
-	queue_delayed_work(pm_workqueue, &host->qos_work, msecs_to_jiffies(5));
+	queue_delayed_work(pm_workqueue, &host->qos_work, msecs_to_jiffies(50));
 }
 
 /* Add sysfs for argos */
