@@ -47,6 +47,7 @@
 #define CLK_SRC_DAI 0
 #define CLK_SRC_CODEC 1
 
+#define AW8896_DAI_ID			0x8896
 #define MADERA_DAI_ID			0x4793
 #define CS35L41_DAI_ID			0x3541
 #define ABOX_BE_DAI_ID(c, i)		(0xbe00 | (c) << 4 | (i))
@@ -760,6 +761,21 @@ static int exynos3830_late_probe(struct snd_soc_card *card)
 		madera_register_notifier(codec, &drvdata->nb);
 	}
 
+	if (IS_ENABLED(CONFIG_SND_SMARTPA_AW8896)) {
+		rtd = get_rtd(card, AW8896_DAI_ID);
+		if (rtd && rtd->codec_dai && rtd->codec_dai->component &&
+		    rtd->codec_dai->component->dev &&
+		    of_device_is_compatible(rtd->codec_dai->component->dev->of_node,
+					    "awinic,aw8896_smartpa")) {
+			struct snd_soc_component *amp = rtd->codec_dai->component;
+
+			dapm = snd_soc_component_get_dapm(amp);
+			snd_soc_dapm_ignore_suspend(dapm, "Speaker_Playback");
+			snd_soc_dapm_ignore_suspend(dapm, "SPK");
+			snd_soc_dapm_sync(dapm);
+		}
+	}
+
 	list_for_each_entry(link, &card->dai_link_list, list) {
 		rtd = snd_soc_get_pcm_runtime(card, link->name);
 		if (!rtd)
@@ -1189,6 +1205,9 @@ static struct snd_soc_dai_link exynos3830_dai[100] = {
 		.ops = &uaif_ops,
 		.dpcm_playback = 1,
 		.dpcm_capture = 1,
+#if IS_ENABLED(CONFIG_SND_SMARTPA_AW8896)
+		.id = AW8896_DAI_ID,
+#endif
 	},
 	{
 		.name = "UAIF2",
