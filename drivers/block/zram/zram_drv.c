@@ -71,6 +71,15 @@ static void zram_free_page(struct zram *zram, size_t index);
 static int zram_bvec_read(struct zram *zram, struct bio_vec *bvec,
 				u32 index, int offset, struct bio *bio);
 
+struct hex_dump_pages {
+	struct page **pages;
+	int nr_pages;
+	unsigned int idx;
+};
+
+static void handle_decomp_fail(char *comp, int err, u32 index, void *src,
+			       unsigned int size, struct hex_dump_pages *hdp);
+
 
 static int zram_slot_trylock(struct zram *zram, u32 index)
 {
@@ -1179,12 +1188,6 @@ static void mark_end_of_page(struct zwbs *zwbs)
 	}
 }
 
-struct hex_dump_pages {
-	struct page **pages;
-	int nr_pages;
-	unsigned int idx;
-};
-
 static void print_hex_dump_pages(struct page **src_page, int nr_pages,
 				int cur_idx)
 {
@@ -1234,33 +1237,6 @@ static void check_marker(void *addr, int size, struct hex_dump_pages *hdp)
 		print_hex_dump(KERN_DEBUG, "", DUMP_PREFIX_OFFSET, 16, 1, addr,
 				size, 1);
 	BUG();
-}
-
-static void handle_decomp_fail(char *comp, int err, u32 index, void *src,
-			       unsigned int size, struct hex_dump_pages *hdp)
-{
-	bool is_marker_err = false;
-
-	pr_err("%ps %s Decompression failed! err=%d %s=%u src=0x%px len=%u\n",
-			_RET_IP_, comp, err, hdp ? "offset" : "index", index,
-			src, size);
-	if (is_lzorle && size != PAGE_SIZE) {
-		if (memcmp(src + size - 3, lzo_marker, 3)) {
-			pr_err("%s marker error\n", __func__);
-			is_marker_err = true;
-		}
-	}
-
-	if (hdp)
-		print_hex_dump_pages(hdp->pages, hdp->nr_pages, hdp->idx);
-	else
-		print_hex_dump(KERN_DEBUG, "", DUMP_PREFIX_OFFSET, 16, 1, src,
-				size, 1);
-
-	if (is_marker_err)
-		BUG();
-	else
-		panic("zram decomp failed");
 }
 
 static int zram_writeback_fill_page(struct zram *zram, u32 index,
@@ -2390,6 +2366,35 @@ static int read_from_bdev(struct zram *zram, struct bio_vec *bvec,
 static void free_block_bdev(struct zram *zram, unsigned long blk_idx) {};
 #endif
 
+static void handle_decomp_fail(char *comp, int err, u32 index, void *src,
+			       unsigned int size, struct hex_dump_pages *hdp)
+{
+	bool is_marker_err = false;
+
+	pr_err("%ps %s Decompression failed! err=%d %s=%u src=0x%px len=%u\n",
+			_RET_IP_, comp, err, hdp ? "offset" : "index", index,
+			src, size);
+	if (is_lzorle && size != PAGE_SIZE) {
+		if (memcmp(src + size - 3, lzo_marker, 3)) {
+			pr_err("%s marker error\n", __func__);
+			is_marker_err = true;
+		}
+	}
+
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	if (hdp)
+		print_hex_dump_pages(hdp->pages, hdp->nr_pages, hdp->idx);
+	else
+#endif
+		print_hex_dump(KERN_DEBUG, "", DUMP_PREFIX_OFFSET, 16, 1, src,
+				size, 1);
+
+	if (is_marker_err)
+		BUG();
+	else
+		panic("zram decomp failed");
+}
+
 #ifdef CONFIG_ZRAM_MEMORY_TRACKING
 
 static struct dentry *zram_debugfs_root;
@@ -2989,10 +2994,10 @@ static int __zram_bvec_write(struct zram *zram, struct bio_vec *bvec,
 	void *src, *dst, *mem;
 	struct zcomp_strm *zstrm;
 	struct page *page = bvec->bv_page;
-	struct mem_cgroup *memcg = page_memcg(page);
 	unsigned long element = 0;
 	enum zram_pageflags flags = 0;
 #ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	struct mem_cgroup *memcg = page_memcg(page);
 	unsigned long irq_flags;
 #endif
 
