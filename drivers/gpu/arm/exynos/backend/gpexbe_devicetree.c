@@ -148,6 +148,17 @@ static int build_clk_table(void)
 				clock_table[row].cpu_little_min_freq,
 				clock_table[row].cpu_middle_min_freq,
 				clock_table[row].cpu_big_max_freq);
+		} else if (IS_ENABLED(CONFIG_SOC_EXYNOS3830)) {
+			/* Exynos 3830 has two clusters; gpexbe_qos_v2 maps PMQOS_MIDDLE to cluster1 */
+			clock_table[row].cpu_middle_min_freq = raw_table[table_idx + 6];
+			clock_table[row].cpu_big_max_freq = CPU_MAX;
+
+			GPU_LOG(MALI_EXYNOS_INFO,
+				"up [%d] down [%d] staycnt [%d] mif [%d] lit [%d] mid [%d]\n",
+				clock_table[row].max_threshold, clock_table[row].min_threshold,
+				clock_table[row].down_staycount, clock_table[row].mem_freq,
+				clock_table[row].cpu_little_min_freq,
+				clock_table[row].cpu_middle_min_freq);
 		} else {
 			// Assuming cpu cluster number is 2
 			clock_table[row].cpu_big_max_freq =
