@@ -124,7 +124,7 @@
 })
 #define input_raw_info(mode, dev, fmt, ...) input_info(mode, dev, fmt, ## __VA_ARGS__)
 #define input_log_fix() {}
-#define input_raw_data_clear() sec_tsp_raw_data_clear()
+#define input_raw_data_clear() {}
 #endif
 
 /*
