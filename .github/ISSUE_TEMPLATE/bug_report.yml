@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a crash, bootloop, hardware issue, or broken feature
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device / model and variant
+      description: Exact model and storage/RAM variant if relevant.
+      placeholder: "e.g. SM-A127F (a12s), SM-M127F (m12)"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Build / kernel / version
+      description: ROM build date, kernel version, or commit hash you are running.
+      placeholder: "e.g. PixelOS 2026-12-10, vmuru-evo-perf abc1234"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_broke
+    attributes:
+      label: What broke
+      description: Describe what went wrong and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: How to trigger the issue from a clean state.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Attach or link logcat, dmesg, last_kmsg, or ramoops output. Reports without logs are harder to debug.
+      placeholder: "Paste logs here or link a hastebin / pastebin."
+    validations:
+      required: false

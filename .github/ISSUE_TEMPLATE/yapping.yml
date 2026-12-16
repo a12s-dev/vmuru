@@ -1,0 +1,29 @@
+name: Yapping
+description: General discussion, random thoughts, or off-topic chat
+title: "[Yap]: "
+labels: ["discussion"]
+body:
+  - type: input
+    id: topic
+    attributes:
+      label: Topic
+      description: Short summary of what this is about.
+      placeholder: "e.g. Exynos 850 scheduler tuning, random ROM thoughts"
+    validations:
+      required: true
+
+  - type: textarea
+    id: content
+    attributes:
+      label: What's on your mind
+      description: Go ahead and yap.
+    validations:
+      required: true
+
+  - type: textarea
+    id: links
+    attributes:
+      label: Links or screenshots
+      description: Anything worth sharing alongside it.
+    validations:
+      required: false

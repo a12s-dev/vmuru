@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an addition, tweak, or change for a12s-dev
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What you want added or changed
+      description: Describe the feature, kernel config, or device tree change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Why it matters / use case
+      description: Explain the problem this solves or when you run into it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Proposed behavior
+      description: How it should work or look from the user's side.
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Extra notes
+      description: Links to upstream commits, patches, or related references.
+    validations:
+      required: false
