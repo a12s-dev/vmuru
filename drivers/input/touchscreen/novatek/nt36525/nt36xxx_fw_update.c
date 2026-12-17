@@ -1315,6 +1315,7 @@ void Boot_Update_Firmware(struct work_struct *work)
 			u8 mpcriteria[32] = { 0 };
 			int pid;
 
+			mutex_lock(&ts->lock);
 			//---set xdata index to EVENT BUF ADDR---
 			nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_PROJECTID);
 
@@ -1324,6 +1325,7 @@ void Boot_Update_Firmware(struct work_struct *work)
 
 			//---set xdata index to EVENT BUF ADDR---
 			nvt_set_page(ts->mmap->EVENT_BUF_ADDR);
+			mutex_unlock(&ts->lock);
 
 			pid = (mpcriteria[2] << 8) + mpcriteria[1];
 

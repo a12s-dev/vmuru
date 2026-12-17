@@ -148,6 +148,13 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		input_info(true, dev, "%s: lcd id(%d), ap lcdtype=0x%06X & dt lcdtype=0x%06X\n",
 						__func__, fw_sel_idx, lcdtype, dt_lcdtype);
 
+		if (lcdtype > 0 && dt_lcdtype > 0 &&
+				(lcdtype & 0xF0) != (dt_lcdtype & 0xF0)) {
+			input_err(true, dev, "%s: panel IC mismatch (ap=0x%06X, dt=0x%06X), unload driver\n",
+					__func__, lcdtype, dt_lcdtype);
+			return -EINVAL;
+		}
+
 	}
 
 	of_property_read_string_index(np, "synaptics,fw_name", fw_sel_idx, &bdata->fw_name);

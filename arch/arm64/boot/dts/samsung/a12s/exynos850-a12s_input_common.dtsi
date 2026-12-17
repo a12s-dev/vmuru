@@ -150,9 +150,9 @@
 		iliteck,support_ear_detect_mode;
 		iliteck,prox_lp_scan_enabled;
 		iliteck,lcd_rst_delay = <2>;
-		iliteck,lcdid = <3 7>;	// LTPS BOE
-		iliteck,lcdtype = <0 0 0 0xba7254 0 0 0 0x3a6250>;
-		iliteck,fw_name = "", "", "", "tsp_ilitek/ili7807s_a12s.hex", "", "", "", "tsp_ilitek/ili9882_a12s.hex";
+		iliteck,lcdid = <0 3 4 7>;	// M12_ILI9882N, A12S_LTPS, M12_ILI7806S, A12S_BOE
+		iliteck,lcdtype = <0x0a7250 0 0 0xba7254 0xaa7250 0 0 0x3a6250>;
+		iliteck,fw_name = "tsp_ilitek/ili9881x_m12s.hex", "", "", "tsp_ilitek/ili7807s_a12s.hex", "tsp_ilitek/ili7806s_m12s.hex", "", "", "tsp_ilitek/ili9882_a12s.hex";
 		controller-data {
 //			cs-gpio = <&gpm3 0 0>;
 			samsung,spi-feedback-delay = <0>;
@@ -179,10 +179,11 @@
 		novatek,enable_settings_aot;
 		novatek,support_ear_detect_mode;
 		novatek,prox_lp_scan_enabled;
-		novatek,lcdid = <1 2 6>;	// CSOT DTC SHARP
-		novatek,lcdtype = <0 0x0aa240 0x0a1240 0 0 0 0x0af240>;
-		novatek,fw_name = "", "tsp_novatek/nt36525_a12s_csot.bin", "tsp_novatek/nt36525_a12s_dtc.bin", "", "", "", "tsp_novatek/nt36525_a12s_sharp.bin";
-		novatek,fw_name_mp = "", "tsp_novatek/nt36525_a12s_mp_csot.bin", "tsp_novatek/nt36525_a12s_mp_dtc.bin", "", "", "", "tsp_novatek/nt36525_a12s_mp_sharp.bin";
+		novatek,lcdid = <1 2 5 6>;	// CSOT DTC M12_LTPS SHARP
+		novatek,resume_lp_delay = <0 0 0 0 0 32 0>;	// M12 NT36675 LTPS panel settle
+		novatek,lcdtype = <0 0x0aa240 0x0a1240 0 0 0x1af240 0x0af240>;
+		novatek,fw_name = "", "tsp_novatek/nt36525_a12s_csot.bin", "tsp_novatek/nt36525_a12s_dtc.bin", "", "", "tsp_novatek/nt36675_m12s_ltps.bin", "tsp_novatek/nt36525_a12s_sharp.bin";
+		novatek,fw_name_mp = "", "tsp_novatek/nt36525_a12s_mp_csot.bin", "tsp_novatek/nt36525_a12s_mp_dtc.bin", "", "", "tsp_novatek/nt36675_m12s_mp_ltps.bin", "tsp_novatek/nt36525_a12s_mp_sharp.bin";
 		novatek,regulator_lcd_vdd = "vdd_ldo28";
 		novatek,regulator_lcd_reset = "gpio_lcd_rst";
 		novatek,regulator_lcd_bl = "gpio_lcd_bl_en";
@@ -215,6 +216,19 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 			compatible = "novatek-mp-criteria-7232";
+
+			/* sec cmd test config */
+			open_test_spec = <(-511) 5120>;
+			short_test_spec = <10000 14008>;
+			diff_test_frame = <50>;
+			fdm_x_num = <2>;
+		};
+
+		/* nt36675_m12s_ltps */
+		novatek-mp-criteria-721D@2 {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "novatek-mp-criteria-721D";
 
 			/* sec cmd test config */
 			open_test_spec = <(-511) 5120>;

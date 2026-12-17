@@ -652,6 +652,13 @@ static int parse_dt(void)
 	input_info(true, ilits->dev, "%s: lcd id(%d), ap lcdtype=0x%06X & dt lcdtype=0x%06X\n",
 					__func__, fw_sel_idx, lcdtype, ilits->lcdtype);
 
+	if (lcdtype > 0 && ilits->lcdtype > 0 &&
+			(lcdtype & 0xF0) != (ilits->lcdtype & 0xF0)) {
+		input_err(true, ilits->dev, "%s: panel IC mismatch (ap=0x%06X, dt=0x%06X), unload driver\n",
+				__func__, lcdtype, ilits->lcdtype);
+		return -EINVAL;
+	}
+
 	of_property_read_string_index(np, "iliteck,fw_name", fw_sel_idx, &ilits->fw_name);
 	if (ilits->fw_name == NULL || strlen(ilits->fw_name) == 0) {
 		input_err(true, ilits->dev, "%s: Failed to get fw name\n", __func__);

@@ -36,6 +36,7 @@
 #endif
 
 #include "nt36xxx.h"
+#include <linux/sec_common.h>
 #if NVT_TOUCH_ESD_PROTECT
 #include <linux/jiffies.h>
 #endif /* #if NVT_TOUCH_ESD_PROTECT */
@@ -1182,12 +1183,12 @@ static int nvt_parse_dt(struct device *dev)
 		input_info(true, dev, "%s: lcd id(%d), ap lcdtype=0x%06X & dt lcdtype=0x%06X\n",
 						__func__, fw_sel_idx, lcdtype, dt_lcdtype);
 
-#if 0 //defined(CONFIG_EXYNOS_DPU30)
-		if (lcdtype != dt_lcdtype) {
-			input_err(true, dev, "%s: panel mismatched, unload driver\n", __func__);
+		if (lcdtype > 0 && dt_lcdtype > 0 &&
+				(lcdtype & 0xF0) != (dt_lcdtype & 0xF0)) {
+			input_err(true, dev, "%s: panel IC mismatch (ap=0x%06X, dt=0x%06X), unload driver\n",
+					__func__, lcdtype, dt_lcdtype);
 			return -EINVAL;
 		}
-#endif
 	}
 
 	if (of_property_read_string(np, "novatek,regulator_lcd_vdd", &platdata->regulator_lcd_vdd)) {
@@ -1220,6 +1221,11 @@ static int nvt_parse_dt(struct device *dev)
 	} else {
 		input_info(true, dev, "%s: fw name(%s)\n", __func__, platdata->firmware_name_mp);
 	}
+
+	platdata->resume_lp_delay = 0;
+	if (of_property_read_u32_index(np, "novatek,resume_lp_delay", fw_sel_idx,
+				       &platdata->resume_lp_delay))
+		platdata->resume_lp_delay = 0;
 
 #if NVT_TOUCH_SUPPORT_HW_RST
 	ts->reset_gpio = of_get_named_gpio_flags(np, "novatek,reset-gpio", 0, &ts->reset_flags);
@@ -2245,8 +2251,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		goto err_create_nvt_fwu_wq_failed;
 	}
 	INIT_DELAYED_WORK(&ts->nvt_fwu_work, Boot_Update_Firmware);
-	// please make sure boot update start after display reset(RESX) sequence
-	queue_delayed_work(nvt_fwu_wq, &ts->nvt_fwu_work, msecs_to_jiffies(14000));
+	// please make sure boot update start after display reset(RESX) sequence.
+	// Recovery does not reset the panel again after boot, so start early there.
+	queue_delayed_work(nvt_fwu_wq, &ts->nvt_fwu_work,
+			msecs_to_jiffies(seccmn_recv_is_boot_recovery() ? 3000 : 14000));
 #endif
 
 	input_info(true, &client->dev,"NVT_TOUCH_ESD_PROTECT is %d\n", NVT_TOUCH_ESD_PROTECT);
@@ -2811,10 +2819,36 @@ static int32_t nvt_ts_resume(struct device *dev)
 	gpio_set_value(ts->reset_gpio, 1);
 #endif
 
-	if (nvt_update_firmware(ts->platdata->firmware_name)) {
-		input_err(true, &ts->client->dev, "download firmware failed, ignore check fw state\n");
-	} else {
-		nvt_check_fw_reset_state(RESET_STATE_REK);
+	if (ts->platdata->resume_lp_delay)
+		msleep(ts->platdata->resume_lp_delay);
+
+	{
+		int fw_retry;
+		int fw_ret = -1;
+
+		for (fw_retry = 0; fw_retry < 3; fw_retry++) {
+			if (atomic_read(&ts->fb_suspended))
+				break;
+
+			fw_ret = nvt_update_firmware(ts->platdata->firmware_name);
+			if (!fw_ret) {
+				fw_ret = nvt_check_fw_reset_state(RESET_STATE_REK);
+				if (!fw_ret)
+					break;
+			}
+
+			input_err(true, &ts->client->dev,
+				  "resume firmware download/reset failed (attempt %d/3), retrying after panel settle\n",
+				  fw_retry + 1);
+#if NVT_TOUCH_SUPPORT_HW_RST
+			gpio_set_value(ts->reset_gpio, 0);
+			msleep(10);
+			gpio_set_value(ts->reset_gpio, 1);
+#endif
+			msleep(30 * (fw_retry + 1));
+		}
+		if (fw_ret)
+			input_err(true, &ts->client->dev, "download firmware failed after retries, ignore check fw state\n");
 	}
 
 #ifdef PROXIMITY_FUNCTION
