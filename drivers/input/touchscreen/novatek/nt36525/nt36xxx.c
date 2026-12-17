@@ -1086,6 +1086,18 @@ return:
 	n.a.
 *******************************************************/
 #ifdef CONFIG_OF
+static bool nvt_is_m12_model;
+
+static int __init nvt_parse_bootloader(char *arg)
+{
+	if (arg && (strncmp(arg, "M127", 4) == 0 ||
+		    strncmp(arg, "F127", 4) == 0))
+		nvt_is_m12_model = true;
+
+	return 0;
+}
+early_param("androidboot.bootloader", nvt_parse_bootloader);
+
 static int nvt_parse_dt(struct device *dev)
 {
 	struct nvt_ts_platdata *platdata = dev->platform_data;
@@ -1220,6 +1232,20 @@ static int nvt_parse_dt(struct device *dev)
 		return -EINVAL;
 	} else {
 		input_info(true, dev, "%s: fw name(%s)\n", __func__, platdata->firmware_name_mp);
+	}
+
+	if (nvt_is_m12_model) {
+		if (fw_sel_idx == 1) {
+			platdata->firmware_name = "tsp_novatek/nt36525_m12s_csot.bin";
+			platdata->firmware_name_mp = "tsp_novatek/nt36525_m12s_mp_csot.bin";
+			input_info(true, dev, "%s: M12/F12 override fw(%s)\n",
+				   __func__, platdata->firmware_name);
+		} else if (fw_sel_idx == 2) {
+			platdata->firmware_name = "tsp_novatek/nt36525_m12s_dtc.bin";
+			platdata->firmware_name_mp = "tsp_novatek/nt36525_m12s_mp_dtc.bin";
+			input_info(true, dev, "%s: M12/F12 override fw(%s)\n",
+				   __func__, platdata->firmware_name);
+		}
 	}
 
 	platdata->resume_lp_delay = 0;
