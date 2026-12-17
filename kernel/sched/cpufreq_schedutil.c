@@ -879,7 +879,7 @@ static int sugov_init(struct cpufreq_policy *policy)
 
 #ifdef CONFIG_MURU_PERF
 	tunables->up_rate_limit_us = 1500;
-	tunables->down_rate_limit_us = 18000;
+	tunables->down_rate_limit_us = 6000;
 #else
 	tunables->up_rate_limit_us = 1000;
 	tunables->down_rate_limit_us = 4000;

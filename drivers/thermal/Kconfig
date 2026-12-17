@@ -507,4 +507,13 @@ config UNIPHIER_THERMAL
 	  Enable this to plug in UniPhier on-chip PVT thermal driver into the
 	  thermal framework. The driver supports CPU thermal zone temperature
 	  reporting and a couple of trip points.
+
+config VMURU_THERMAL
+	bool "Vmuru adaptive thermal ceiling governor for Exynos 850"
+	depends on THERMAL && EXYNOS_THERMAL_V2
+	default y
+	help
+	  Monitors Exynos 850 CPU/GPU die and battery temperatures and applies
+	  progressive PM QoS max-frequency ceilings with velocity damping and
+	  hysteresis. Tunable via /sys/module/vmuru_thermal/parameters/.
 endif
