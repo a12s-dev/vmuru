@@ -1,14 +1,17 @@
 name: Build Vmuru Kernel (Exynos 850)
 
-# Automatically builds the Vmuru kernel on every push to vmuru-evo-perf (and on
-# vmuru-* tags or manual workflow_dispatch), producing:
-#   - Flashable boot.img (+ Odin .tar & .sha256)
-#   - Universal AnyKernel3 flasher zip (+ .sha256) with minimal ASCII banner
-#   - Patched vbmeta.img (+ .sha256) from a12s-dev/android_device_samsung_a12s
-#   - Consolidated SHA256SUMS.txt
-#   - Professional Markdown GitHub Prerelease with auto-generated changelog
+# Builds the Vmuru Linux kernel for Samsung Galaxy A12s & M12 on every push to
+# vmuru-evo-perf, on vmuru-* tags, or via manual workflow_dispatch.
 #
-# Skip CI builds by ending the commit message with: [(NO_BUILD)]
+# Pipeline:
+#   1. plan    - resolves tag, version, matrix profiles, and upstream cache keys
+#   2. build   - compiles perf and balanced profiles in parallel with apt,
+#                ccache, and AnyKernel3 caching + strict artifact verification
+#   3. release - merges profiles, fetches cached vbmeta.img, updates and
+#                attaches CREDITS.mandatory, generates SHA256SUMS.txt, attests
+#                provenance, and publishes the GitHub Release (with gh fallback)
+#
+# Skip CI builds on branch pushes by adding [(NO_BUILD)] to the commit message.
 
 on:
   push:
@@ -23,7 +26,10 @@ on:
         required: true
         default: both
         type: choice
-        options: [both, perf, balanced]
+        options:
+          - both
+          - perf
+          - balanced
       publish:
         description: Publish artifacts to a GitHub Release
         required: false
@@ -39,96 +45,769 @@ on:
         required: false
         default: ""
         type: string
+      clean_cache:
+        description: Bypass apt, ccache, AnyKernel3, and vbmeta caches for a cold build
+        required: false
+        default: false
+        type: boolean
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: vmuru-build-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
+env:
+  VBMETA_BASE: https://github.com/a12s-dev/android_device_samsung_a12s/releases/download/vbmeta-a12s
+  DEFAULT_BRANCH: vmuru-evo-perf
+
 jobs:
-  build:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.ref, 'refs/tags/') ||
-      !contains(github.event.head_commit.message, '[(NO_BUILD)]')
+  plan:
+    name: Plan build & resolve caches
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.resolve.outputs.should_build }}
+      profiles_json: ${{ steps.resolve.outputs.profiles_json }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      kver: ${{ steps.resolve.outputs.kver }}
+      short_sha: ${{ steps.resolve.outputs.short_sha }}
+      branch: ${{ steps.resolve.outputs.branch }}
+      build_date: ${{ steps.resolve.outputs.build_date }}
+      build_ts: ${{ steps.resolve.outputs.build_ts }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      cache_salt: ${{ steps.resolve.outputs.cache_salt }}
+      apt_bucket: ${{ steps.resolve.outputs.apt_bucket }}
+      config_hash: ${{ steps.resolve.outputs.config_hash }}
+      ak3_sha: ${{ steps.resolve.outputs.ak3_sha }}
+      ak3_arm64_sha: ${{ steps.resolve.outputs.ak3_arm64_sha }}
+      vbmeta_sha: ${{ steps.resolve.outputs.vbmeta_sha }}
     steps:
-      - name: Checkout kernel
+      - name: Check build gate
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          should_build="true"
+          if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF_FULL" != refs/tags/* ]]; then
+            if [[ "$HEAD_MSG" == *"[(NO_BUILD)]"* ]]; then
+              should_build="false"
+            fi
+          fi
+          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
+          if [[ "$should_build" != "true" ]]; then
+            echo "::notice::Skipping build because commit message contains [(NO_BUILD)]."
+            {
+              echo "### Build Skipped"
+              echo "Commit message contains \`[(NO_BUILD)]\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Sparse checkout metadata files
+        if: steps.gate.outputs.should_build == 'true'
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          # cone mode includes root files (Makefile, CREDITS.mandatory) automatically
+          sparse-checkout: |
+            ci
+            arch/arm64/configs
+
+      - name: Resolve build plan and upstream cache keys
+        id: resolve
+        env:
+          SHOULD_BUILD: ${{ steps.gate.outputs.should_build }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_CLEAN_CACHE: ${{ inputs.clean_cache }}
+        run: |
+          set -euo pipefail
+
+          echo "should_build=${SHOULD_BUILD}" >> "$GITHUB_OUTPUT"
+          if [[ "$SHOULD_BUILD" != "true" ]]; then
+            echo "profiles_json=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          short_sha="${GITHUB_SHA::8}"
+          build_date="$(date -u +%Y%m%d)"
+          build_ts="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          apt_bucket="$(date -u +%Y-%W)"
+
+          # parse kernel version directly from Makefile
+          kver="$(sed -n 's/^VERSION = //p;s/^PATCHLEVEL = //p;s/^SUBLEVEL = //p' Makefile | paste -sd.)"
+          if [[ -z "$kver" ]]; then
+            echo "::error::Failed to parse kernel version from Makefile."
+            exit 1
+          fi
+
+          # resolve target profile matrix
+          profile_choice="both"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$INPUT_PROFILE" ]]; then
+            profile_choice="$INPUT_PROFILE"
+          fi
+          case "$profile_choice" in
+            both)     profiles_json='["perf","balanced"]' ;;
+            perf)     profiles_json='["perf"]' ;;
+            balanced) profiles_json='["balanced"]' ;;
+            *)
+              echo "::error::Unsupported profile selection: ${profile_choice}"
+              exit 1
+              ;;
+          esac
+
+          # resolve release tag and branch name
+          trimmed_tag="$(echo "$INPUT_TAG" | xargs)"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tag="${GITHUB_REF_NAME}"
+            branch="${DEFAULT_BRANCH}"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$trimmed_tag" ]]; then
+            tag="$trimmed_tag"
+            branch="${GITHUB_REF_NAME:-$DEFAULT_BRANCH}"
+          else
+            tag="vmuru-${build_date}-${short_sha}"
+            branch="${GITHUB_REF_NAME:-$DEFAULT_BRANCH}"
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_PRERELEASE" == "false" ]]; then
+            is_pre="false"
+          else
+            is_pre="true"
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_PUBLISH" == "false" ]]; then
+            do_publish="false"
+          else
+            do_publish="true"
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_CLEAN_CACHE" == "true" ]]; then
+            cache_salt="cold-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          else
+            cache_salt="v1"
+          fi
+
+          # hash build scripts and defconfigs for ccache key scoping
+          config_hash="$(find Makefile ci arch/arm64/configs -type f 2>/dev/null | sort | xargs -r sha256sum | sha256sum | awk '{print substr($1,1,16)}')"
+
+          # resolve upstream AnyKernel3 refs so cache busts automatically on upstream updates
+          ak3_sha="$(git ls-remote https://github.com/osm0sis/AnyKernel3 HEAD | awk '{print substr($1,1,12)}' || true)"
+          ak3_arm64_sha="$(git ls-remote https://github.com/osm0sis/AnyKernel3 refs/heads/arm64-tools | awk '{print substr($1,1,12)}' || true)"
+          ak3_sha="${ak3_sha:-fallback-${build_date}}"
+          ak3_arm64_sha="${ak3_arm64_sha:-fallback-${build_date}}"
+
+          # fetch the tiny checksum file to derive a content-addressed vbmeta cache key
+          vbmeta_sha="$(curl --retry 4 --retry-all-errors --connect-timeout 10 -fsSL "${VBMETA_BASE}/vbmeta.img.sha256" 2>/dev/null | awk '{print substr($1,1,16)}' || true)"
+          vbmeta_sha="${vbmeta_sha:-fallback-${build_date}}"
+
+          {
+            echo "profiles_json=${profiles_json}"
+            echo "tag=${tag}"
+            echo "kver=${kver}"
+            echo "short_sha=${short_sha}"
+            echo "branch=${branch}"
+            echo "build_date=${build_date}"
+            echo "build_ts=${build_ts}"
+            echo "prerelease=${is_pre}"
+            echo "publish=${do_publish}"
+            echo "cache_salt=${cache_salt}"
+            echo "apt_bucket=${apt_bucket}"
+            echo "config_hash=${config_hash}"
+            echo "ak3_sha=${ak3_sha}"
+            echo "ak3_arm64_sha=${ak3_arm64_sha}"
+            echo "vbmeta_sha=${vbmeta_sha}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Build Plan"
+            echo "| Setting | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Tag** | \`${tag}\` |"
+            echo "| **Kernel Version** | \`${kver}\` |"
+            echo "| **Branch / Commit** | \`${branch}\` @ \`${short_sha}\` |"
+            echo "| **Profiles** | \`${profiles_json}\` |"
+            echo "| **Publish Release** | \`${do_publish}\` (prerelease: \`${is_pre}\`) |"
+            echo "| **Cache Mode** | \`${cache_salt}\` |"
+            echo "| **AnyKernel3 Refs** | \`${ak3_sha}\` / arm64 \`${ak3_arm64_sha}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build (${{ matrix.profile }})
+    needs: plan
+    if: needs.plan.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJson(needs.plan.outputs.profiles_json) }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      APT_PACKAGES: >-
+        bc bison build-essential ccache cpio curl file flex git jq
+        libelf-dev libssl-dev lld llvm clang pigz python3 zip unzip xz-utils zstd
+    steps:
+      - name: Checkout kernel source (shallow)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          lfs: false
+
+      - name: Prepare fast runner storage for ccache and apt
+        run: |
+          set -euo pipefail
+          # prefer /mnt ephemeral SSD on GitHub runners so / does not run low on space
+          if [[ -d /mnt && -w /mnt ]] || sudo test -d /mnt; then
+            sudo mkdir -p /mnt/vmuru-ccache
+            sudo chown -R "$(id -u):$(id -g)" /mnt/vmuru-ccache
+            ccache_dir="/mnt/vmuru-ccache"
+          else
+            mkdir -p "${HOME}/.ccache"
+            ccache_dir="${HOME}/.ccache"
+          fi
+
+          apt_cache_dir="${RUNNER_TEMP}/apt-cache"
+          mkdir -p "${apt_cache_dir}/partial"
+
+          {
+            echo "CCACHE_DIR=${ccache_dir}"
+            echo "APT_CACHE_DIR=${apt_cache_dir}"
+          } >> "$GITHUB_ENV"
+
+          df -h / "$ccache_dir"
+
+      - name: Restore apt package cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.APT_CACHE_DIR }}
+          key: apt-ubuntu-24.04-${{ needs.plan.outputs.cache_salt }}-${{ needs.plan.outputs.apt_bucket }}-${{ hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') }}
+          restore-keys: |
+            apt-ubuntu-24.04-${{ needs.plan.outputs.cache_salt }}-${{ needs.plan.outputs.apt_bucket }}-
+            apt-ubuntu-24.04-${{ needs.plan.outputs.cache_salt }}-
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
+          set -euo pipefail
+          # store .deb archives in runner-owned dir so actions/cache never hits root permission errors
+          mkdir -p "${APT_CACHE_DIR}/partial"
+          chmod 1777 "${APT_CACHE_DIR}" "${APT_CACHE_DIR}/partial"
+
+          sudo apt-get update -qq
+          # shellcheck disable=SC2086
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential cpio curl flex git libelf-dev libssl-dev \
-            lld llvm clang python3 zip unzip xz-utils zstd
+            -o Dir::Cache::archives="${APT_CACHE_DIR}" \
+            -o APT::Keep-Downloaded-Packages="true" \
+            -o Dpkg::Options::="--force-confdef" \
+            -o Dpkg::Options::="--force-confold" \
+            $APT_PACKAGES
+
+          sudo rm -rf "${APT_CACHE_DIR}/partial" "${APT_CACHE_DIR}/lock" "${APT_CACHE_DIR}/auxfiles"
+          sudo chown -R "$(id -u):$(id -g)" "${APT_CACHE_DIR}"
+
+      - name: Restore ccache (${{ matrix.profile }})
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ needs.plan.outputs.cache_salt }}-${{ matrix.profile }}-${{ needs.plan.outputs.config_hash }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ needs.plan.outputs.cache_salt }}-${{ matrix.profile }}-${{ needs.plan.outputs.config_hash }}-
+            ccache-${{ needs.plan.outputs.cache_salt }}-${{ matrix.profile }}-
+            ccache-${{ needs.plan.outputs.cache_salt }}-
+
+      - name: Configure ccache compiler masquerading
+        run: |
+          set -euo pipefail
+          # ensure symlinks exist for clang and gcc so ci/build.sh picks up ccache via PATH
+          if [[ -x /usr/sbin/update-ccache-symlinks ]]; then
+            sudo /usr/sbin/update-ccache-symlinks
+          fi
+          sudo mkdir -p /usr/lib/ccache
+          for bin in clang clang++ clang-18 clang++-18 gcc g++; do
+            if command -v "/usr/bin/${bin}" >/dev/null 2>&1 && [[ ! -e "/usr/lib/ccache/${bin}" ]]; then
+              sudo ln -sf /usr/bin/ccache "/usr/lib/ccache/${bin}"
+            fi
+          done
+
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+          {
+            echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_SLOPPINESS=time_macros,file_macro,include_file_mtime,include_file_ctime,random_seed"
+            echo "CCACHE_COMPRESSION=true"
+            echo "CCACHE_MAXSIZE=1.5G"
+          } >> "$GITHUB_ENV"
+
+          CCACHE_DIR="${CCACHE_DIR}" ccache --zero-stats
+          CCACHE_DIR="${CCACHE_DIR}" ccache --set-config=max_size=1.5G
+
+      - name: Restore AnyKernel3 cache
+        id: ak3-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ak3-cache
+          key: ak3-${{ needs.plan.outputs.cache_salt }}-${{ needs.plan.outputs.ak3_sha }}-${{ needs.plan.outputs.ak3_arm64_sha }}
 
       - name: Prepare AnyKernel3 (64-bit tools)
         run: |
-          set -e
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 AnyKernel3
-          git clone --depth=1 --branch arm64-tools https://github.com/osm0sis/AnyKernel3 AnyKernel3-arm64
-          cp -f AnyKernel3-arm64/* AnyKernel3/tools/
+          set -euo pipefail
+          ak3_cache="${RUNNER_TEMP}/ak3-cache"
+          mkdir -p "$ak3_cache"
+
+          if [[ ! -d "${ak3_cache}/AnyKernel3/.git" || ! -d "${ak3_cache}/AnyKernel3-arm64/.git" ]]; then
+            rm -rf "${ak3_cache}/AnyKernel3" "${ak3_cache}/AnyKernel3-arm64"
+            git clone --depth=1 https://github.com/osm0sis/AnyKernel3 "${ak3_cache}/AnyKernel3"
+            git clone --depth=1 --branch arm64-tools https://github.com/osm0sis/AnyKernel3 "${ak3_cache}/AnyKernel3-arm64"
+          fi
+
+          # copy fresh workspace tree every build and always overlay repo ci/ files
+          rm -rf AnyKernel3
+          cp -a "${ak3_cache}/AnyKernel3" AnyKernel3
+          cp -f "${ak3_cache}/AnyKernel3-arm64/"* AnyKernel3/tools/
           cp -f ci/anykernel.sh AnyKernel3/anykernel.sh
           cp -f ci/banner AnyKernel3/banner
-          echo "AnyKernel3 ready:"
-          ls -la AnyKernel3/tools | head
 
-      - name: Build kernel, DTB, boot images, AnyKernel3 zips and SHA-256
+          echo "AnyKernel3 tools ready:"
+          ls -la AnyKernel3/tools | head -n 20
+
+      - name: Build kernel (${{ matrix.profile }})
+        id: compile
         env:
-          PROFILES: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'both' }}
-        run: bash ci/build.sh
-
-      - name: Fetch patched vbmeta.img from a12s release
+          PROFILES: ${{ matrix.profile }}
         run: |
           set -euo pipefail
-          VBMETA_BASE="https://github.com/a12s-dev/android_device_samsung_a12s/releases/download/vbmeta-a12s"
-          curl -fsSL -o ci-dist/vbmeta.img "${VBMETA_BASE}/vbmeta.img"
-          curl -fsSL -o ci-dist/vbmeta.img.sha256 "${VBMETA_BASE}/vbmeta.img.sha256"
+          start_epoch="$(date +%s)"
+
+          echo "Compiler in PATH: $(command -v clang)"
+          clang_ver="$(clang --version | head -n 1)"
+          echo "Toolchain: ${clang_ver}"
+
+          bash ci/build.sh
+
+          end_epoch="$(date +%s)"
+          duration="$((end_epoch - start_epoch))"
+
+          mkdir -p ci-build-meta
+          printf '%s\n' "$clang_ver" > "ci-build-meta/clang-${PROFILES}.txt"
+          printf '%s\n' "$duration" > "ci-build-meta/duration-${PROFILES}.txt"
+
+          echo "duration=${duration}" >> "$GITHUB_OUTPUT"
+          echo "::notice::Profile '${PROFILES}' built in ${duration}s."
+
+      - name: Verify built artifacts (${{ matrix.profile }})
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          if [[ ! -d ci-dist ]]; then
+            echo "::error::ci-dist directory was not created by ci/build.sh."
+            exit 1
+          fi
+
+          shopt -s nullglob
+          zips=(ci-dist/*.zip)
+          boots=(ci-dist/*-boot.img)
+          tars=(ci-dist/*-boot.tar)
+          sums=(ci-dist/*.sha256)
+
+          if (( ${#zips[@]} == 0 )); then
+            echo "::error::No AnyKernel3 zip found for profile '${PROFILE}'."
+            exit 1
+          fi
+          if (( ${#boots[@]} == 0 )); then
+            echo "::error::No boot.img found for profile '${PROFILE}'."
+            exit 1
+          fi
+          if (( ${#tars[@]} == 0 )); then
+            echo "::error::No Odin boot.tar found for profile '${PROFILE}'."
+            exit 1
+          fi
+
+          for z in "${zips[@]}"; do
+            test -s "$z"
+            unzip -tq "$z"
+            unzip -l "$z" | grep -q "anykernel.sh" || {
+              echo "::error::${z} is missing anykernel.sh."
+              exit 1
+            }
+          done
+
+          for img in "${boots[@]}"; do
+            test -s "$img"
+            magic="$(head -c 8 "$img" | tr -cd '[:print:]')"
+            if [[ "$magic" != "ANDROID!" ]]; then
+              echo "::error::${img} does not start with ANDROID! boot image magic (got '${magic}')."
+              exit 1
+            fi
+          done
+
+          for t in "${tars[@]}"; do
+            test -s "$t"
+            tar -tf "$t" | grep -q "boot.img" || {
+              echo "::error::${t} does not contain boot.img."
+              exit 1
+            }
+          done
+
+          (
+            cd ci-dist
+            for s in *.sha256; do
+              sha256sum -c "$s"
+            done
+          )
+
+          echo "Verified ${#zips[@]} zip(s), ${#boots[@]} boot.img(s), ${#tars[@]} boot.tar(s), ${#sums[@]} sha256 file(s)."
+
+      - name: Report ccache & build summary (${{ matrix.profile }})
+        if: always()
+        env:
+          PROFILE: ${{ matrix.profile }}
+          DURATION: ${{ steps.compile.outputs.duration }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Build Summary — \`${PROFILE}\`"
+            if [[ -n "$DURATION" ]]; then
+              echo "- **Compile & package time:** ${DURATION}s"
+            fi
+            echo ""
+            echo "#### ccache statistics"
+            echo '```text'
+            ccache -s || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload profile artifacts (${{ matrix.profile }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: vmuru-profile-${{ matrix.profile }}
+          path: ci-dist/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload profile metadata (${{ matrix.profile }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: vmuru-meta-${{ matrix.profile }}
+          path: ci-build-meta/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Package & publish release
+    needs: [plan, build]
+    if: needs.plan.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout git history for changelog and CREDITS.mandatory
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          # cone mode includes root files (CREDITS.mandatory) automatically
+          sparse-checkout: |
+            .github
+            ci
+
+      - name: Download profile build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vmuru-profile-*
+          path: ci-staging
+
+      - name: Download profile build metadata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vmuru-meta-*
+          path: ci-meta-staging
+          merge-multiple: true
+
+      - name: Merge profile artifacts into ci-dist
+        run: |
+          set -euo pipefail
+          mkdir -p ci-dist
+          shopt -s nullglob
+
+          for dir in ci-staging/vmuru-profile-*; do
+            for f in "$dir"/*; do
+              base="$(basename "$f")"
+              # regenerate one unified SHA256SUMS.txt after all assets are staged
+              if [[ "$base" == "SHA256SUMS.txt" ]]; then
+                continue
+              fi
+              cp -f "$f" "ci-dist/${base}"
+            done
+          done
+
+          ls -lh ci-dist/
+
+      - name: Restore cached vbmeta.img
+        id: vbmeta-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vbmeta-cache
+          key: vbmeta-${{ needs.plan.outputs.cache_salt }}-${{ needs.plan.outputs.vbmeta_sha }}
+
+      - name: Fetch and verify patched vbmeta.img
+        run: |
+          set -euo pipefail
+          vcache="${RUNNER_TEMP}/vbmeta-cache"
+          mkdir -p "$vcache"
+
+          if [[ ! -s "${vcache}/vbmeta.img" || ! -s "${vcache}/vbmeta.img.sha256" ]]; then
+            curl --retry 5 --retry-all-errors --connect-timeout 10 -fsSL \
+              -o "${vcache}/vbmeta.img" "${VBMETA_BASE}/vbmeta.img"
+            curl --retry 5 --retry-all-errors --connect-timeout 10 -fsSL \
+              -o "${vcache}/vbmeta.img.sha256" "${VBMETA_BASE}/vbmeta.img.sha256"
+          fi
+
+          cp -f "${vcache}/vbmeta.img" ci-dist/vbmeta.img
+          cp -f "${vcache}/vbmeta.img.sha256" ci-dist/vbmeta.img.sha256
+
           (
             cd ci-dist
             sha256sum -c vbmeta.img.sha256
-            sha256sum vbmeta.img >> SHA256SUMS.txt
           )
 
-      - name: Compute release metadata and changelog
-        id: meta
+      - name: Generate and attach CREDITS.mandatory
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          KVER: ${{ needs.plan.outputs.kver }}
+          SHORT_SHA: ${{ needs.plan.outputs.short_sha }}
+          BRANCH: ${{ needs.plan.outputs.branch }}
         run: |
           set -euo pipefail
-          SHORT_SHA="${GITHUB_SHA::8}"
-          BUILD_DATE="$(date -u +%Y%m%d)"
-          BUILD_TS="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          KVER="$(sed -n 's/^VERSION = //p;s/^PATCHLEVEL = //p;s/^SUBLEVEL = //p' Makefile | paste -sd.)"
-          CLANG_VER="$(clang --version | head -n 1)"
+          clang_ver="$(head -q -n 1 ci-meta-staging/clang-*.txt 2>/dev/null | head -n 1 || true)"
+          clang_ver="${clang_ver:-Ubuntu clang version 18.1.3}"
+          clang_short="$(echo "$clang_ver" | sed -E 's/^Ubuntu clang version ([0-9.]+).*/Ubuntu Clang \1/; s/^clang version ([0-9.]+).*/Clang \1/')"
 
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
+          # prefer tracked CREDITS.mandatory in repo; fall back to embedded template if not committed yet
+          credits_src=""
+          for candidate in CREDITS.mandatory .github/CREDITS.mandatory ci/CREDITS.mandatory; do
+            if [[ -f "$candidate" ]]; then
+              credits_src="$candidate"
+              break
+            fi
+          done
+
+          if [[ -z "$credits_src" ]]; then
+            echo "::warning::CREDITS.mandatory not found in repository; using embedded fallback template."
+            credits_src="${RUNNER_TEMP}/CREDITS.mandatory.template"
+            cat <<'EOF' > "$credits_src"
+          {
+            "schemaVersion": 1,
+            "release": {
+              "tag": "vmuru-template",
+              "title": "Vmuru 4.19.325",
+              "maintainer": "Varifocal",
+              "organization": "a12s-dev"
+            },
+            "summary": "Vmuru Linux 4.19.325 unified Exynos 850 kernel for Galaxy A12s & M12 with KernelSU-Next, SuSFS, AnyKernel3 packaging, and CI release automation.",
+            "credits": [
+              {
+                "category": "Kernel",
+                "name": "a12s-dev / Varifocal (Vmuru / Muru)",
+                "role": "Exynos 850 kernel tuning, unified A12s/M12 support, CI builds, and release maintenance",
+                "organization": "a12s-dev",
+                "license": "GPL-2.0-only",
+                "url": "https://github.com/a12s-dev/vmuru",
+                "notes": "Branch vmuru-evo-perf; SuSFS unmount documentation and AnyKernel3 CI packaging"
+              },
+              {
+                "category": "Kernel",
+                "name": "Linux Kernel Organization",
+                "role": "Upstream Linux 4.19.325 LTS kernel",
+                "organization": "The Linux Foundation",
+                "license": "GPL-2.0-only",
+                "url": "https://www.kernel.org"
+              },
+              {
+                "category": "Device & Vendor",
+                "name": "samsungexynos850",
+                "role": "Upstream Exynos 850 (universal3830) Linux 4.19 kernel tree and device configs",
+                "organization": "samsungexynos850",
+                "license": "GPL-2.0-only",
+                "url": "https://github.com/samsungexynos850/android_kernel_samsung_exynos850"
+              },
+              {
+                "category": "Root & Security",
+                "name": "KernelSU-Next",
+                "role": "Kernel-based root solution with manual hook integration",
+                "organization": "KernelSU-Next",
+                "license": "GPL-2.0-only / GPL-3.0-or-later",
+                "url": "https://github.com/KernelSU-Next/KernelSU-Next",
+                "notes": "KernelSU-Next integrated with manual hooks for Exynos EL3 compatibility"
+              },
+              {
+                "category": "Root & Security",
+                "name": "SuSFS (susfs4ksu)",
+                "role": "Kernel-level root hiding filesystem patches for KernelSU",
+                "organization": "simonpunk / SuSFS",
+                "license": "GPL-2.0-only",
+                "url": "https://gitlab.com/simonpunk/susfs4ksu",
+                "notes": "SuSFS root-hiding kernel patches and unmount checks"
+              },
+              {
+                "category": "Platform & Upstream",
+                "name": "Android Open Source Project (AOSP)",
+                "role": "Android Common Kernel (ACK) 4.19 patches, mkbootimg, and AVB tooling",
+                "organization": "Google",
+                "license": "Apache-2.0 / GPL-2.0-only",
+                "url": "https://source.android.com"
+              },
+              {
+                "category": "Hardware & Firmware",
+                "name": "Samsung Electronics",
+                "role": "Original Samsung Exynos 850 kernel source drop and SoC drivers",
+                "organization": "Samsung Electronics",
+                "license": "GPL-2.0-only",
+                "url": "https://opensource.samsung.com"
+              },
+              {
+                "category": "Tools & Packaging",
+                "name": "LLVM / Clang",
+                "role": "Kernel compiler toolchain (Ubuntu Clang 18.1.3)",
+                "organization": "LLVM Project",
+                "license": "Apache-2.0 WITH LLVM-exception",
+                "url": "https://llvm.org"
+              },
+              {
+                "category": "Tools & Packaging",
+                "name": "AnyKernel3",
+                "role": "Flashable kernel zip packaging framework (balanced & perf profiles)",
+                "organization": "osm0sis",
+                "license": "GPL-3.0-or-later",
+                "url": "https://github.com/osm0sis/AnyKernel3"
+              }
+            ],
+            "licenses": [
+              {
+                "spdx": "GPL-2.0-only",
+                "name": "GNU General Public License v2.0 only",
+                "scope": "Linux 4.19.325 kernel source, Exynos 850 drivers, and kernel patches",
+                "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
+              },
+              {
+                "spdx": "GPL-3.0-or-later",
+                "name": "GNU General Public License v3.0 or later",
+                "scope": "KernelSU-Next kernel/manager integration, SuSFS, and AnyKernel3 packaging scripts",
+                "url": "https://www.gnu.org/licenses/gpl-3.0.html"
+              },
+              {
+                "spdx": "Apache-2.0",
+                "name": "Apache License 2.0",
+                "scope": "Android Open Source Project (AOSP), ROM frameworks, device trees, and userspace HALs",
+                "url": "https://www.apache.org/licenses/LICENSE-2.0"
+              },
+              {
+                "spdx": "Apache-2.0 WITH LLVM-exception",
+                "name": "Apache License 2.0 with LLVM Exception",
+                "scope": "LLVM/Clang compiler toolchain used to build the kernel and binaries",
+                "url": "https://llvm.org/LICENSE.txt"
+              }
+            ]
+          }
+          EOF
           else
-            TAG="vmuru-${BUILD_DATE}-${SHORT_SHA}"
+            echo "Using tracked credits source: ${credits_src}"
           fi
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.prerelease }}" = "false" ]; then
-            IS_PRE="false"
-          else
-            IS_PRE="true"
-          fi
+          jq \
+            --arg tag "$TAG" \
+            --arg kver "$KVER" \
+            --arg sha "$SHORT_SHA" \
+            --arg branch "$BRANCH" \
+            --arg clang_short "$clang_short" \
+            '.release.tag = $tag
+             | .release.title = "Vmuru \($kver) (\($tag))"
+             | .summary = "Vmuru Linux \($kver) unified Exynos 850 kernel (commit \($sha)) for Galaxy A12s & M12 with KernelSU-Next, SuSFS, AnyKernel3 packaging, and CI release automation."
+             | .credits = (.credits | map(
+                 if .url == "https://github.com/a12s-dev/vmuru" then
+                   .notes = "Branch \($branch) @ \($sha); SuSFS unmount documentation and AnyKernel3 CI packaging"
+                 elif .url == "https://www.kernel.org" then
+                   .role = "Upstream Linux \($kver) LTS kernel"
+                 elif .url == "https://llvm.org" and ($clang_short | length > 0) then
+                   .role = "Kernel compiler toolchain (\($clang_short))"
+                 else . end
+               ))
+             | .licenses = (.licenses | map(
+                 if .spdx == "GPL-2.0-only" then
+                   .scope = "Linux \($kver) kernel source, Exynos 850 drivers, and kernel patches"
+                 else . end
+               ))' \
+            "$credits_src" > ci-dist/CREDITS.mandatory
 
-          # Collect changelog since previous tag (or last 15 commits on first release)
-          PREV_TAG="$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)"
-          if [ -n "$PREV_TAG" ]; then
-            RANGE_LABEL="Changes since \`${PREV_TAG}\`"
+          # hard-fail if malformed or missing required keys
+          test -s ci-dist/CREDITS.mandatory
+          jq -e '.schemaVersion == 1 and (.release.tag | length > 0) and (.credits | length > 0) and (.licenses | length > 0)' ci-dist/CREDITS.mandatory >/dev/null
+          (
+            cd ci-dist
+            sha256sum CREDITS.mandatory > CREDITS.mandatory.sha256
+          )
+
+      - name: Build unified SHA256SUMS.txt and verify every release asset
+        run: |
+          set -euo pipefail
+          (
+            cd ci-dist
+            rm -f SHA256SUMS.txt
+
+            shopt -s nullglob
+            for s in *.sha256; do
+              sha256sum -c "$s"
+            done
+
+            # build one canonical sorted SHA256SUMS.txt across all real artifacts
+            find . -maxdepth 1 -type f \
+              ! -name '*.sha256' \
+              ! -name 'SHA256SUMS.txt' \
+              -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+
+            sha256sum -c SHA256SUMS.txt
+          )
+
+          echo "=== Final SHA256SUMS.txt ==="
+          cat ci-dist/SHA256SUMS.txt
+
+      - name: Generate release notes and changelog
+        id: notes
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          KVER: ${{ needs.plan.outputs.kver }}
+          SHORT_SHA: ${{ needs.plan.outputs.short_sha }}
+          BRANCH: ${{ needs.plan.outputs.branch }}
+          BUILD_TS: ${{ needs.plan.outputs.build_ts }}
+        run: |
+          set -euo pipefail
+          clang_ver="$(head -q -n 1 ci-meta-staging/clang-*.txt 2>/dev/null | head -n 1 || true)"
+          clang_ver="${clang_ver:-Ubuntu clang 18.1.3}"
+
+          prev_tag="$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)"
+          if [[ -n "$prev_tag" ]]; then
+            range_label="Changes since \`${prev_tag}\`"
           else
-            RANGE_LABEL="Recent commits"
+            range_label="Recent commits"
           fi
 
           mkdir -p ci-meta
-          NOTES="ci-meta/RELEASE_NOTES.md"
+          notes_file="ci-meta/RELEASE_NOTES.md"
           {
             echo "## Vmuru Kernel \`${KVER}\` (\`${TAG}\`)"
             echo ""
@@ -137,14 +816,14 @@ jobs:
             echo "| **Devices** | Samsung Galaxy A12s (\`SM-A127F/M\`) & Galaxy M12 (\`SM-M127F/G/N\`) |"
             echo "| **SoC** | Exynos 850 (\`universal3830\`) |"
             echo "| **Kernel Version** | \`Linux ${KVER}\` |"
-            echo "| **Branch / Commit** | \`${GITHUB_REF_NAME}\` @ \`${SHORT_SHA}\` |"
-            echo "| **Toolchain** | \`${CLANG_VER}\` |"
+            echo "| **Branch / Commit** | \`${BRANCH}\` @ \`${SHORT_SHA}\` |"
+            echo "| **Toolchain** | \`${clang_ver}\` |"
             echo "| **Built** | ${BUILD_TS} |"
             echo ""
-            echo "### Changelog (${RANGE_LABEL})"
+            echo "### Changelog (${range_label})"
             echo ""
-            if [ -n "$PREV_TAG" ]; then
-              git log --no-merges --pretty=format:"- %s (\`%h\`)" "${PREV_TAG}..${GITHUB_SHA}" | grep -v '\[\(NO_BUILD\)\]' || echo "- Maintenance build (\`${SHORT_SHA}\`)"
+            if [[ -n "$prev_tag" ]]; then
+              git log --no-merges --pretty=format:"- %s (\`%h\`)" "${prev_tag}..${GITHUB_SHA}" | grep -v '\[\(NO_BUILD\)\]' || echo "- Maintenance build (\`${SHORT_SHA}\`)"
             else
               git log --no-merges -n 15 --pretty=format:"- %s (\`%h\`)" "${GITHUB_SHA}" | grep -v '\[\(NO_BUILD\)\]' || echo "- Initial CI release (\`${SHORT_SHA}\`)"
             fi
@@ -154,8 +833,9 @@ jobs:
             echo ""
             echo "| File | Size | SHA-256 |"
             echo "| :--- | ---: | :--- |"
-            for f in ci-dist/*.zip ci-dist/*-boot.img ci-dist/*-boot.tar ci-dist/vbmeta.img; do
-              [ -f "$f" ] || continue
+            shopt -s nullglob
+            for f in ci-dist/*.zip ci-dist/*-boot.img ci-dist/*-boot.tar ci-dist/vbmeta.img ci-dist/CREDITS.mandatory; do
+              [[ -f "$f" ]] || continue
               fname="$(basename "$f")"
               fsize="$(du -h "$f" | cut -f1)"
               fhash="$(sha256sum "$f" | awk '{print $1}')"
@@ -171,32 +851,115 @@ jobs:
             echo "1. **AnyKernel3 (Recommended — keeps your ROM's ramdisk):** Flash \`*-AnyKernel3.zip\` in custom recovery (TWRP / OrangeFox) or a Kernel Flasher app and reboot."
             echo "2. **Direct Boot Image:** Flash \`*-boot.img\` to the \`boot\` partition via recovery/fastboot, or flash \`*-boot.tar\` in Odin's **AP** slot."
             echo "3. **Patched VBMeta (if coming from stock / AVB verification):** Flash \`vbmeta.img\` to \`vbmeta\` (or disable verification via \`fastboot flash --disable-verity --disable-verification vbmeta vbmeta.img\`)."
-            echo "4. **Companion Module (Optional):** Install the \`vmuru-module\` zip in KernelSU / SukiSU → **Modules → Install from storage**, reboot, and open its **WebUI**."
-            echo "5. **Verify Integrity:** Check downloaded files against \`SHA256SUMS.txt\` or the individual \`.sha256\` files."
+            echo "4. **Companion Module (Optional):** Install the \`vmuru-module\` zip in KernelSU / SukiSU -> **Modules -> Install from storage**, reboot, and open its **WebUI**."
+            echo "5. **Verify Integrity & Credits:** Check downloaded files against \`SHA256SUMS.txt\` (or individual \`.sha256\` files); full license and attribution metadata is attached in \`CREDITS.mandatory\`."
             echo ""
             echo "> **Note:** Automated CI builds are published as **Pre-releases** by default until promoted to a stable release."
-          } > "$NOTES"
+          } > "$notes_file"
 
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "kver=${KVER}" >> "$GITHUB_OUTPUT"
-          echo "prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
-          echo "=== Generated Release Notes ==="
-          cat "$NOTES"
+          cat "$notes_file"
+          cat "$notes_file" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload build artifacts
+      - name: Upload consolidated build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vmuru-${{ steps.meta.outputs.tag }}
+          name: vmuru-${{ needs.plan.outputs.tag }}
           path: ci-dist/*
           if-no-files-found: error
           retention-days: 30
+          compression-level: 0
 
-      - name: Publish GitHub Prerelease
-        if: ${{ github.event_name == 'push' || inputs.publish }}
+      - name: Attest build provenance (SLSA)
+        if: needs.plan.outputs.publish == 'true'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ci-dist/*.zip
+            ci-dist/*-boot.img
+            ci-dist/*-boot.tar
+            ci-dist/vbmeta.img
+            ci-dist/CREDITS.mandatory
+            ci-dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        id: gh-release
+        if: needs.plan.outputs.publish == 'true'
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Vmuru ${{ steps.meta.outputs.kver }} (${{ steps.meta.outputs.tag }})"
-          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          tag_name: ${{ needs.plan.outputs.tag }}
+          name: "Vmuru ${{ needs.plan.outputs.kver }} (${{ needs.plan.outputs.tag }})"
+          prerelease: ${{ needs.plan.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.plan.outputs.prerelease == 'true' && 'false' || 'true' }}
           body_path: ci-meta/RELEASE_NOTES.md
-          files: ci-dist/*
+          fail_on_unmatched_files: true
+          files: |
+            ci-dist/*
+
+      - name: Fallback release publish via gh CLI
+        if: needs.plan.outputs.publish == 'true' && steps.gh-release.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          KVER: ${{ needs.plan.outputs.kver }}
+          IS_PRE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          title="Vmuru ${KVER} (${TAG})"
+          pre_flag=()
+          if [[ "$IS_PRE" == "true" ]]; then
+            pre_flag+=(--prerelease)
+          fi
+
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release edit "$TAG" --title "$title" --notes-file ci-meta/RELEASE_NOTES.md "${pre_flag[@]}"
+              gh release upload "$TAG" ci-dist/* --clobber && break
+            else
+              gh release create "$TAG" ci-dist/* \
+                --target "$GITHUB_SHA" \
+                --title "$title" \
+                --notes-file ci-meta/RELEASE_NOTES.md \
+                "${pre_flag[@]}" && break
+            fi
+            echo "::warning::gh release attempt ${attempt} failed; retrying in 5s..."
+            sleep 5
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "::error::Failed to publish GitHub Release after 3 attempts."
+              exit 1
+            fi
+          done
+
+      - name: Verify CREDITS.mandatory and release assets on GitHub
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+
+          if ! grep -qx 'CREDITS.mandatory' <<< "$assets"; then
+            echo "::warning::CREDITS.mandatory missing from release assets; uploading explicitly."
+            gh release upload "$TAG" ci-dist/CREDITS.mandatory ci-dist/CREDITS.mandatory.sha256 --clobber
+            assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          fi
+
+          grep -qx 'CREDITS.mandatory' <<< "$assets" || {
+            echo "::error::CREDITS.mandatory is still missing from GitHub Release ${TAG}."
+            exit 1
+          }
+          grep -qx 'SHA256SUMS.txt' <<< "$assets" || {
+            echo "::error::SHA256SUMS.txt is missing from GitHub Release ${TAG}."
+            exit 1
+          }
+
+          release_url="$(gh release view "$TAG" --json url --jq '.url')"
+          echo "::notice::Published release ${TAG} with CREDITS.mandatory verified: ${release_url}"
+          {
+            echo ""
+            echo "### Release Published"
+            echo "- **URL:** ${release_url}"
+            echo "- **Verified assets:** \`CREDITS.mandatory\`, \`SHA256SUMS.txt\`"
+          } >> "$GITHUB_STEP_SUMMARY"
