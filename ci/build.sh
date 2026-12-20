@@ -115,7 +115,7 @@ for prof in $PROFILES; do
       --second_offset 0x00000000 \
       --tags_offset 0x00000100 \
       --dtb_offset 0x00000000 \
-      --os_version 17.0.0 \
+      --os_version 15.0.0 \
       --os_patch_level "$PATCH_LEVEL" \
       --cmdline "" \
       -o "$boot_img"

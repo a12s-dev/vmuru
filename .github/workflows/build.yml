@@ -13,7 +13,7 @@ name: Build Vmuru Kernel (Exynos 850)
 on:
   push:
     branches:
-      - vmuru-evo-perf
+      - android-15
     tags:
       - "vmuru-*"
   workflow_dispatch:
