@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "tag": "vmuru-20261213-deabea47",
+    "title": "Vmuru 4.19.325 (vmuru-20261213-deabea47)",
+    "maintainer": "Varifocal",
+    "organization": "a12s-dev"
+  },
+  "summary": "Vmuru Linux 4.19.325 unified Exynos 850 kernel (commit deabea47) for Galaxy A12s & M12 with KernelSU-Next, SuSFS, AnyKernel3 packaging, and CI release automation.",
+  "credits": [
+    {
+      "category": "Kernel",
+      "name": "a12s-dev / Varifocal (Vmuru / Muru)",
+      "role": "Exynos 850 kernel tuning, unified A12s/M12 support, CI builds, and release maintenance",
+      "organization": "a12s-dev",
+      "license": "GPL-2.0-only",
+      "url": "https://github.com/a12s-dev/vmuru",
+      "notes": "Branch vmuru-evo-perf @ deabea47; SuSFS unmount documentation and AnyKernel3 CI packaging"
+    },
+    {
+      "category": "Kernel",
+      "name": "Linux Kernel Organization",
+      "role": "Upstream Linux 4.19.325 LTS kernel",
+      "organization": "The Linux Foundation",
+      "license": "GPL-2.0-only",
+      "url": "https://www.kernel.org"
+    },
+    {
+      "category": "Device & Vendor",
+      "name": "samsungexynos850",
+      "role": "Upstream Exynos 850 (universal3830) Linux 4.19 kernel tree and device configs",
+      "organization": "samsungexynos850",
+      "license": "GPL-2.0-only",
+      "url": "https://github.com/samsungexynos850/android_kernel_samsung_exynos850"
+    },
+    {
+      "category": "Root & Security",
+      "name": "KernelSU-Next",
+      "role": "Kernel-based root solution with manual hook integration",
+      "organization": "KernelSU-Next",
+      "license": "GPL-2.0-only / GPL-3.0-or-later",
+      "url": "https://github.com/KernelSU-Next/KernelSU-Next",
+      "notes": "KernelSU-Next integrated with manual hooks for Exynos EL3 compatibility"
+    },
+    {
+      "category": "Root & Security",
+      "name": "SuSFS (susfs4ksu)",
+      "role": "Kernel-level root hiding filesystem patches for KernelSU",
+      "organization": "simonpunk / SuSFS",
+      "license": "GPL-2.0-only",
+      "url": "https://gitlab.com/simonpunk/susfs4ksu",
+      "notes": "SuSFS root-hiding kernel patches and unmount checks"
+    },
+    {
+      "category": "Platform & Upstream",
+      "name": "Android Open Source Project (AOSP)",
+      "role": "Android Common Kernel (ACK) 4.19 patches, mkbootimg, and AVB tooling",
+      "organization": "Google",
+      "license": "Apache-2.0 / GPL-2.0-only",
+      "url": "https://source.android.com"
+    },
+    {
+      "category": "Hardware & Firmware",
+      "name": "Samsung Electronics",
+      "role": "Original Samsung Exynos 850 kernel source drop and SoC drivers",
+      "organization": "Samsung Electronics",
+      "license": "GPL-2.0-only",
+      "url": "https://opensource.samsung.com"
+    },
+    {
+      "category": "Tools & Packaging",
+      "name": "LLVM / Clang",
+      "role": "Kernel compiler toolchain (Ubuntu Clang 18.1.3)",
+      "organization": "LLVM Project",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "url": "https://llvm.org"
+    },
+    {
+      "category": "Tools & Packaging",
+      "name": "AnyKernel3",
+      "role": "Flashable kernel zip packaging framework (balanced & perf profiles)",
+      "organization": "osm0sis",
+      "license": "GPL-3.0-or-later",
+      "url": "https://github.com/osm0sis/AnyKernel3"
+    }
+  ],
+  "licenses": [
+    {
+      "spdx": "GPL-2.0-only",
+      "name": "GNU General Public License v2.0 only",
+      "scope": "Linux 4.19.325 kernel source, Exynos 850 drivers, and kernel patches",
+      "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
+    },
+    {
+      "spdx": "GPL-3.0-or-later",
+      "name": "GNU General Public License v3.0 or later",
+      "scope": "KernelSU-Next kernel/manager integration, SuSFS, and AnyKernel3 packaging scripts",
+      "url": "https://www.gnu.org/licenses/gpl-3.0.html"
+    },
+    {
+      "spdx": "Apache-2.0",
+      "name": "Apache License 2.0",
+      "scope": "Android Open Source Project (AOSP), ROM frameworks, device trees, and userspace HALs",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0"
+    },
+    {
+      "spdx": "Apache-2.0 WITH LLVM-exception",
+      "name": "Apache License 2.0 with LLVM Exception",
+      "scope": "LLVM/Clang compiler toolchain used to build the kernel and binaries",
+      "url": "https://llvm.org/LICENSE.txt"
+    }
+  ]
+}
