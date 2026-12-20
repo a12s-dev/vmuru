@@ -1035,7 +1035,7 @@
 		#sound-dai-cells = <0>;
 		compatible = "siliconmitus,sma1303";
 		reg = <0x1e>;
-		init-vol = <0x31>;
+		init-vol = <0x20>;
 		sys-clk-id = <0x03>;
 		status = "okay";
 	};

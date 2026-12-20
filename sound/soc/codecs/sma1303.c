@@ -1874,7 +1874,7 @@ static int sma1303_clk_mon_time_sel_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
-static int spk_gain_boost_db = 3;
+static int spk_gain_boost_db = 6;
 module_param(spk_gain_boost_db, int, 0644);
 MODULE_PARM_DESC(spk_gain_boost_db, "Speaker digital gain boost in dB (0-8)");
 
@@ -3041,8 +3041,8 @@ static int sma1303_reset(struct snd_soc_component *component)
 
 	/* boost voltage - 6.0V, minimum on-time - 80ns
 	 */
-	regmap_write(sma1303->regmap, SMA1303_97_BOOST_CTRL4,	0x95);
-	sma1303->bst_vol_lvl_status = (TRM_VBST_6P0 >> 2);
+	regmap_write(sma1303->regmap, SMA1303_97_BOOST_CTRL4,	0x9D);
+	sma1303->bst_vol_lvl_status = (TRM_VBST_6P2 >> 2);
 
 	/* Trimming of driver deadtime - 10.0ns, switching slew - 2.6ns */
 	regmap_write(sma1303->regmap, SMA1303_96_BOOST_CTRL3, 0x42);
@@ -3258,7 +3258,7 @@ static int sma1303_i2c_probe(struct i2c_client *client,
 		} else {
 			dev_info(&client->dev,
 				"init_vol is set with 0x31(-0.5dB)\n");
-			sma1303->init_vol = 0x31;
+			sma1303->init_vol = 0x20;
 		}
 		if (of_property_read_bool(np, "stereo-two-chip")) {
 			dev_info(&client->dev, "Stereo for two chip solution\n");
