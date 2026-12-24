@@ -562,6 +562,8 @@ struct syna_tcm_hcd {
 	bool tsp_dump_lock;
 	long prox_power_off;
 	u8 hover_event;	//virtual_prox
+	u8 prox_confirm_cnt;
+	u8 prox_release_cnt;
 	bool aot_enable;
 	int sip_mode;
 	int game_mode;

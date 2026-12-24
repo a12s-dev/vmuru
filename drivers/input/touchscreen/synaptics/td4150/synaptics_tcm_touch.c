@@ -658,15 +658,37 @@ static int touch_parse_report(void)
 
 			// for debug have to check it!
 //			input_info(false, tcm_hcd->pdev->dev.parent, "%s: show all hover %d\n", __func__, data);
-			if (tcm_hcd->hw_if->bdata->support_ear_detect) {
-				if (touch_data->fd_data != data) {
-					input_info(true, tcm_hcd->pdev->dev.parent, "%s: hover %d\n", __func__, data);
-					//handle debug value 15
-					if(data != 15)
+			if (tcm_hcd->hw_if->bdata->support_ear_detect && data != 15) {
+				if (data == 3) {
+					tcm_hcd->prox_release_cnt = 0;
+					if (tcm_hcd->hover_event != 3 &&
+					    ++tcm_hcd->prox_confirm_cnt >= 3) {
+						tcm_hcd->hover_event = 3;
+						input_info(true, tcm_hcd->pdev->dev.parent,
+							   "%s: hover %d\n", __func__, data);
+						input_report_abs(touch_hcd->input_dev_proximity,
+								 ABS_MT_CUSTOM, data);
+						input_sync(touch_hcd->input_dev_proximity);
+					}
+				} else {
+					tcm_hcd->prox_confirm_cnt = 0;
+					if (tcm_hcd->hover_event == 3) {
+						if (++tcm_hcd->prox_release_cnt >= 3) {
+							tcm_hcd->hover_event = data;
+							input_info(true, tcm_hcd->pdev->dev.parent,
+								   "%s: hover %d\n", __func__, data);
+							input_report_abs(touch_hcd->input_dev_proximity,
+									 ABS_MT_CUSTOM, data);
+							input_sync(touch_hcd->input_dev_proximity);
+						}
+					} else if (tcm_hcd->hover_event != data) {
 						tcm_hcd->hover_event = data;
-					
-					input_report_abs(touch_hcd->input_dev_proximity, ABS_MT_CUSTOM, data);
-					input_sync(touch_hcd->input_dev_proximity);
+						input_info(true, tcm_hcd->pdev->dev.parent,
+							   "%s: hover %d\n", __func__, data);
+						input_report_abs(touch_hcd->input_dev_proximity,
+								 ABS_MT_CUSTOM, data);
+						input_sync(touch_hcd->input_dev_proximity);
+					}
 				}
 			}
 

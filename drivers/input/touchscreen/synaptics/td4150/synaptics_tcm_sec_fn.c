@@ -797,6 +797,11 @@ static void ear_detect_enable(void *device_data)
 	}
 
 	tcm_hcd->ear_detect_enable = sec->cmd_param[0];
+	if (!tcm_hcd->ear_detect_enable) {
+		tcm_hcd->prox_confirm_cnt = 0;
+		tcm_hcd->prox_release_cnt = 0;
+		tcm_hcd->hover_event = 0;
+	}
 
 	if (tcm_hcd->lp_state != PWR_ON) {
 		input_err(true, tcm_hcd->pdev->dev.parent, "%s: %s skip!(%d)\n",

@@ -1451,12 +1451,13 @@ int ili_incell_power_control(int onoff)
 
 void ili_report_proximity_mode(u8 buf, int len)
 {
-	ilits->proxmity_face = 0;
-
 	if (!ilits->prox_face_mode) {
 		input_err(true, ilits->dev, "%s proximity face mode Error\n", __func__);
 		return;
 	}
+
+	if (ilits->proxmity_face == buf)
+		return;
 
 	ili_irq_disable();
 

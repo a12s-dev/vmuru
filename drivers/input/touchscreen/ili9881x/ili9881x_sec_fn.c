@@ -1411,6 +1411,8 @@ static void ear_detect_enable(void *device_data)
 	}
 
 	ilits->prox_face_mode = sec->cmd_param[0];
+	if (ilits->prox_face_mode == EAR_DETECT_DISABLE)
+		ilits->proxmity_face = 0;
 
 	if (ilits->tp_suspend) {
 		input_info(true, ilits->dev, "%s: now screen off stae, it'll setting after screen on(%d)\n",
