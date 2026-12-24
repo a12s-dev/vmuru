@@ -566,6 +566,18 @@ void ilitek_plat_charger_init(void)
 #endif
 #endif
 
+static bool ili_is_m12_model;
+
+static int __init ili_parse_bootloader(char *arg)
+{
+	if (arg && (strncmp(arg, "M127", 4) == 0 ||
+		    strncmp(arg, "F127", 4) == 0))
+		ili_is_m12_model = true;
+
+	return 0;
+}
+early_param("androidboot.bootloader", ili_parse_bootloader);
+
 static int parse_dt(void)
 {
 	int retval;
@@ -648,6 +660,12 @@ static int parse_dt(void)
 				__func__, fw_sel_idx);
 		return -EINVAL;
 	}
+	if (!ili_is_m12_model && (fw_sel_idx == 0 || fw_sel_idx == 4)) {
+		input_info(true, ilits->dev, "%s: slot %d is M12-only Ilitek, skipping on A12s\n",
+			   __func__, fw_sel_idx);
+		return -EINVAL;
+	}
+
 	of_property_read_u32_index(np, "iliteck,lcdtype", fw_sel_idx, &ilits->lcdtype);
 	input_info(true, ilits->dev, "%s: lcd id(%d), ap lcdtype=0x%06X & dt lcdtype=0x%06X\n",
 					__func__, fw_sel_idx, lcdtype, ilits->lcdtype);
