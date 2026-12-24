@@ -9,7 +9,26 @@
  *
  */
 
+#include <linux/init.h>
 #include <linux/input/sec_cmd.h>
+
+static bool sec_tsp_m12_model;
+
+static int __init sec_tsp_parse_bootloader(char *arg)
+{
+	if (arg && (strncmp(arg, "M127", 4) == 0 ||
+		    strncmp(arg, "F127", 4) == 0))
+		sec_tsp_m12_model = true;
+
+	return 0;
+}
+early_param("androidboot.bootloader", sec_tsp_parse_bootloader);
+
+bool sec_tsp_is_m12_model(void)
+{
+	return sec_tsp_m12_model;
+}
+EXPORT_SYMBOL(sec_tsp_is_m12_model);
 
 #if defined USE_SEC_CMD_QUEUE
 static void sec_cmd_store_function(struct sec_cmd_data *data);

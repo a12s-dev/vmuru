@@ -51,18 +51,6 @@ static struct syna_tcm_hw_interface hw_if;
 static struct platform_device *syna_tcm_spi_device;
 
 #ifdef CONFIG_OF
-static bool syna_is_m12_model;
-
-static int __init syna_parse_bootloader(char *arg)
-{
-	if (arg && (strncmp(arg, "M127", 4) == 0 ||
-		    strncmp(arg, "F127", 4) == 0))
-		syna_is_m12_model = true;
-
-	return 0;
-}
-early_param("androidboot.bootloader", syna_parse_bootloader);
-
 static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 {
 	int retval;
@@ -160,7 +148,7 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		input_info(true, dev, "%s: lcd id(%d), ap lcdtype=0x%06X & dt lcdtype=0x%06X\n",
 						__func__, fw_sel_idx, lcdtype, dt_lcdtype);
 
-		if (syna_is_m12_model && lcdtype > 0 && dt_lcdtype > 0 &&
+		if (sec_tsp_is_m12_model() && lcdtype > 0 && dt_lcdtype > 0 &&
 				(lcdtype & 0xF0) != (dt_lcdtype & 0xF0)) {
 			input_err(true, dev, "%s: panel IC mismatch (ap=0x%06X, dt=0x%06X), unload driver\n",
 					__func__, lcdtype, dt_lcdtype);

@@ -95,6 +95,7 @@ extern int sec_cmd_init(struct sec_cmd_data *data,
 				struct sec_cmd *cmds, int len, int devt);
 extern void sec_cmd_exit(struct sec_cmd_data *data, int devt);
 extern void sec_cmd_send_event_to_user(struct sec_cmd_data *data, char *test, char *result);
+extern bool sec_tsp_is_m12_model(void);
 
 #endif /* _SEC_CMD_H_ */
 
