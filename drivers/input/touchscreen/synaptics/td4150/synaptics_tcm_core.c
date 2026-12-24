@@ -1526,7 +1526,7 @@ err_set_gpio_reset:
 	if (bdata->power_gpio >= 0)
 		syna_tcm_set_gpio(tcm_hcd, bdata->power_gpio, false, 0, 0);
 err_set_gpio_power:
-	if (bdata->irq_gpio >= 0)
+	if (bdata->cs_gpio >= 0)
 		syna_tcm_set_gpio(tcm_hcd, bdata->cs_gpio, false, 0, 0);
 err_set_gpio_cs:
 	if (bdata->irq_gpio >= 0)
@@ -3282,7 +3282,7 @@ static int syna_tcm_probe(struct platform_device *pdev)
 	retval = syna_tcm_sensor_detection(tcm_hcd);
 	if (retval < 0) {
 		input_err(true, tcm_hcd->pdev->dev.parent, "Failed to detect the sensor\n");
-		goto err_get_lcd_regulator;
+		goto err_sensor_detection;
 	}
 
 #ifdef CONFIG_FB
@@ -3406,6 +3406,10 @@ err_create_run_kthread:
 	fb_unregister_client(&tcm_hcd->fb_notifier);
 #endif
 
+err_sensor_detection:
+	pinctrl_configure(tcm_hcd, false);
+	syna_tcm_get_lcd_regulator(tcm_hcd, false);
+err_get_lcd_regulator:
 	if (bdata->irq_gpio >= 0)
 		syna_tcm_set_gpio(tcm_hcd, bdata->irq_gpio, false, 0, 0);
 
@@ -3417,8 +3421,6 @@ err_create_run_kthread:
 
 	if (bdata->reset_gpio >= 0)
 		syna_tcm_set_gpio(tcm_hcd, bdata->reset_gpio, false, 0, 0);
-err_get_lcd_regulator:
-	syna_tcm_get_lcd_regulator(tcm_hcd, false);
 
 err_config_gpio:
 	syna_tcm_enable_regulator(tcm_hcd, false);
