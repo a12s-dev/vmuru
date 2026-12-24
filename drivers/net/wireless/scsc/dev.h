@@ -285,6 +285,17 @@ static inline void ethr_ii_to_subframe_msdu(struct sk_buff *skb)
 	} while (0)
 #define SLSI_MUTEX_IS_LOCKED(slsi_mutex__) mutex_is_locked(&(slsi_mutex__).mutex)
 
+#define SLSI_MUTEX_TRYLOCK(slsi_mutex_to_lock) ({ \
+	int __ret = mutex_trylock(&(slsi_mutex_to_lock).mutex); \
+	if (__ret) { \
+		(slsi_mutex_to_lock).owner = current; \
+		(slsi_mutex_to_lock).line_no_after = __LINE__; \
+		(slsi_mutex_to_lock).file_name_after = __FILE__; \
+		(slsi_mutex_to_lock).function = __func__; \
+	} \
+	__ret; \
+})
+
 struct slsi_mutex {
 	bool               valid;
 	u32                line_no_before;
@@ -302,6 +313,7 @@ struct slsi_mutex {
 #define SLSI_MUTEX_LOCK(mutex_to_lock)     mutex_lock(&(mutex_to_lock))
 #define SLSI_MUTEX_UNLOCK(mutex_to_unlock) mutex_unlock(&(mutex_to_unlock))
 #define SLSI_MUTEX_IS_LOCKED(mutex__)      mutex_is_locked(&(mutex__))
+#define SLSI_MUTEX_TRYLOCK(mutex_to_lock)  mutex_trylock(&(mutex_to_lock))
 #endif
 
 #define OS_UNUSED_PARAMETER(x) ((void)(x))
