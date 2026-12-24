@@ -92,7 +92,6 @@ void ilitek_pin_control(bool pin_set)
 	if (IS_ERR(ilits->pinctrl))
 		return;
 
-	ilits->pinctrl->state = NULL;
 	if (pin_set) {
 		if (!IS_ERR(ilits->pins_on_state)) {
 			retval = pinctrl_select_state(ilits->pinctrl, ilits->pins_on_state);

@@ -996,6 +996,12 @@ static int ilitek_plat_probe(void)
 
 	if (ili_tddi_init() < 0) {
 		input_err(true, ilits->dev, "%s ILITEK Driver probe failed\n", __func__);
+		if (gpio_is_valid(ilits->tp_int))
+			gpio_free(ilits->tp_int);
+		if (gpio_is_valid(ilits->tp_rst))
+			gpio_free(ilits->tp_rst);
+		if (ilits->cs_gpio > 0 && gpio_is_valid(ilits->cs_gpio))
+			gpio_free(ilits->cs_gpio);
 		return -ENODEV;
 	}
 
