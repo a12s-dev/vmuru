@@ -85,6 +85,7 @@ jobs:
       ak3_sha: ${{ steps.resolve.outputs.ak3_sha }}
       ak3_arm64_sha: ${{ steps.resolve.outputs.ak3_arm64_sha }}
       vbmeta_sha: ${{ steps.resolve.outputs.vbmeta_sha }}
+      ksu_sha: ${{ steps.resolve.outputs.ksu_sha }}
     steps:
       - name: Check build gate
         id: gate
@@ -205,6 +206,10 @@ jobs:
           ak3_sha="${ak3_sha:-fallback-${build_date}}"
           ak3_arm64_sha="${ak3_arm64_sha:-fallback-${build_date}}"
 
+          # resolve upstream KernelSU-Next legacy ref so builds track latest upstream
+          ksu_sha="$(git ls-remote https://github.com/KernelSU-Next/KernelSU-Next refs/heads/legacy | awk '{print substr($1,1,12)}' || true)"
+          ksu_sha="${ksu_sha:-in-tree}"
+
           # fetch the tiny checksum file to derive a content-addressed vbmeta cache key
           vbmeta_sha="$(curl --retry 4 --retry-all-errors --connect-timeout 10 -fsSL "${VBMETA_BASE}/vbmeta.img.sha256" 2>/dev/null | awk '{print substr($1,1,16)}' || true)"
           vbmeta_sha="${vbmeta_sha:-fallback-${build_date}}"
@@ -225,6 +230,7 @@ jobs:
             echo "ak3_sha=${ak3_sha}"
             echo "ak3_arm64_sha=${ak3_arm64_sha}"
             echo "vbmeta_sha=${vbmeta_sha}"
+            echo "ksu_sha=${ksu_sha}"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -238,6 +244,7 @@ jobs:
             echo "| **Publish Release** | \`${do_publish}\` (prerelease: \`${is_pre}\`) |"
             echo "| **Cache Mode** | \`${cache_salt}\` |"
             echo "| **AnyKernel3 Refs** | \`${ak3_sha}\` / arm64 \`${ak3_arm64_sha}\` |"
+            echo "| **KernelSU-Next (legacy)** | \`${ksu_sha}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   build:
@@ -263,6 +270,11 @@ jobs:
         with:
           fetch-depth: 1
           lfs: false
+
+      - name: Sync latest upstream KernelSU-Next (legacy) + SuSFS
+        run: |
+          set -euo pipefail
+          bash ci/sync_ksu.sh
 
       - name: Prepare fast runner storage for ccache and apt
         run: |
@@ -319,7 +331,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ needs.plan.outputs.cache_salt }}-${{ matrix.profile }}-${{ needs.plan.outputs.config_hash }}-${{ github.sha }}
+          key: ccache-${{ needs.plan.outputs.cache_salt }}-${{ matrix.profile }}-${{ needs.plan.outputs.config_hash }}-${{ needs.plan.outputs.ksu_sha }}-${{ github.sha }}
           restore-keys: |
             ccache-${{ needs.plan.outputs.cache_salt }}-${{ matrix.profile }}-${{ needs.plan.outputs.config_hash }}-
             ccache-${{ needs.plan.outputs.cache_salt }}-${{ matrix.profile }}-

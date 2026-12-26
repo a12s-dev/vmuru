@@ -1,0 +1,182 @@
+--- a/drivers/kernelsu/Kbuild
++++ b/drivers/kernelsu/Kbuild
+@@ -44,6 +44,7 @@
+ kernelsu-objs += supercall/supercall.o
+ 
+ kernelsu-objs += feature/adb_root.o
++kernelsu-$(CONFIG_KSU_SUSFS) += feature/susfs_ksu.o
+ kernelsu-objs += feature/selinux_hide.o
+ 
+ ifdef KBUILD_EXTMOD
+--- a/drivers/kernelsu/Kconfig
++++ b/drivers/kernelsu/Kconfig
+@@ -72,4 +72,88 @@
+ 
+ endchoice
+ 
++menu "KernelSU - SUSFS"
++config KSU_SUSFS
++    bool "KernelSU addon - SUSFS"
++    depends on KSU
++    default y
++    help
++      Patch and Enable SUSFS to kernel with KernelSU.
++
++config KSU_SUSFS_HAS_MAGIC_MOUNT
++    bool "Say yes if the current KernelSU repo has magic mount implemented (default y)"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_SUS_PATH
++    bool "Enable to hide suspicious path"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_SUS_MOUNT
++    bool "Enable to hide suspicious mounts"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT
++    bool "Enable to hide KSU default mounts automatically"
++    depends on KSU_SUSFS_SUS_MOUNT
++    default y
++
++config KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT
++    bool "Enable to hide suspicious bind mounts automatically"
++    depends on KSU_SUSFS_SUS_MOUNT
++    default y
++
++config KSU_SUSFS_SUS_KSTAT
++    bool "Enable to spoof suspicious kstat"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_SUS_OVERLAYFS
++    bool "Enable to automatically spoof kstat and kstatfs for overlayed files/directories"
++    depends on KSU_SUSFS
++    default n
++
++config KSU_SUSFS_TRY_UMOUNT
++    bool "Enable to use ksu try_umount"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT
++    bool "Enable to add bind mounts to ksu try_umount automatically"
++    depends on KSU_SUSFS_TRY_UMOUNT
++    default y
++
++config KSU_SUSFS_SPOOF_UNAME
++    bool "Enable to spoof uname"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_ENABLE_LOG
++    bool "Enable logging susfs log to kernel"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
++    bool "Enable to automatically hide ksu and susfs symbols from /proc/kallsyms"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
++    bool "Enable to spoof /proc/bootconfig or /proc/cmdline"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_OPEN_REDIRECT
++    bool "Enable to redirect a path to be opened with another path"
++    depends on KSU_SUSFS
++    default y
++
++config KSU_SUSFS_SUS_SU
++    bool "Enable SUS-SU in runtime temporarily"
++    depends on KSU_SUSFS && KPROBES && HAVE_KPROBES && KPROBE_EVENTS
++    default n
++endmenu
++
+ endmenu
+--- a/drivers/kernelsu/core/init.c
++++ b/drivers/kernelsu/core/init.c
+@@ -26,6 +26,9 @@
+ #include "feature/shell_su_adb_only.h"
+ #include "feature/adb_root.h"
+ #include "feature/module_blacklist.h"
++#ifdef CONFIG_KSU_SUSFS
++#include <linux/susfs.h>
++#endif
+ 
+ extern void __init ksu_lsm_hook_init(void);
+ extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
+@@ -139,6 +142,9 @@
+ 	ksu_init_symbol_resolver();
+ 	ksu_module_blacklist_init();
+ 	ksu_feature_init();
++#ifdef CONFIG_KSU_SUSFS
++	susfs_init();
++#endif
+ 
+ 	ksu_sulog_init();
+ 
+--- a/drivers/kernelsu/feature/kernel_umount.c
++++ b/drivers/kernelsu/feature/kernel_umount.c
+@@ -15,6 +15,9 @@
+ 
+ #include "feature/kernel_umount.h"
+ #include "klog.h" // IWYU pragma: keep
++#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
++#include <linux/susfs.h>
++#endif
+ #include "policy/allowlist.h"
+ #include "selinux/selinux.h"
+ #include "policy/feature.h"
+@@ -48,7 +51,7 @@
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) ||                           \
+ 	defined(KSU_HAS_PATH_UMOUNT)
+ extern int path_umount(struct path *path, int flags);
+-static void ksu_umount_mnt(const char *mnt, struct path *path, int flags)
++void ksu_umount_mnt(const char *mnt, struct path *path, int flags)
+ {
+ 	int err = path_umount(path, flags);
+ 	if (err) {
+@@ -102,7 +105,13 @@
+ static void umount_tw_func(struct callback_head *cb)
+ {
+ 	struct umount_tw *tw = container_of(cb, struct umount_tw, cb);
++#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
++	uid_t target_uid = current_uid().val;
++#endif
+ 	const struct cred *saved = override_creds(ksu_cred);
++#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
++	susfs_try_umount(target_uid);
++#endif
+ 
+     struct mount_entry *entry;
+     down_read(&mount_list_lock);
+--- a/drivers/kernelsu/hook/setuid_hook.c
++++ b/drivers/kernelsu/hook/setuid_hook.c
+@@ -19,6 +19,9 @@
+ #include "policy/app_profile.h"
+ #include "hook/setuid_hook.h"
+ #include "klog.h" // IWYU pragma: keep
++#ifdef CONFIG_KSU_SUSFS
++#include <linux/susfs_def.h>
++#endif
+ #include "manager/manager_identity.h"
+ #include "infra/seccomp_cache.h"
+ #include "supercall/supercall.h"
+@@ -69,6 +72,11 @@
+ #endif
+     }
+ 
++#ifdef CONFIG_KSU_SUSFS
++    if (!ksu_is_allow_uid_for_current(new_uid) && new_uid >= 10000) {
++        current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
++    }
++#endif
+     // Handle kernel umount
+     ksu_handle_umount(old_uid, new_uid);
+ 
