@@ -1,7 +1,7 @@
 name: Build Vmuru Kernel (Exynos 850)
 
 # Builds the Vmuru Linux kernel for Samsung Galaxy A12s & M12 on every push to
-# vmuru-evo-perf, on vmuru-* tags, or via manual workflow_dispatch.
+# pixelos-17.0, on vmuru-* tags, or via manual workflow_dispatch.
 #
 # Pipeline:
 #   1. plan    - resolves tag, version, matrix profiles, and upstream cache keys
@@ -16,7 +16,7 @@ name: Build Vmuru Kernel (Exynos 850)
 on:
   push:
     branches:
-      - vmuru-evo-perf
+      - pixelos-17.0
     tags:
       - "vmuru-*"
   workflow_dispatch:
@@ -59,7 +59,7 @@ concurrency:
 
 env:
   VBMETA_BASE: https://github.com/a12s-dev/android_device_samsung_a12s/releases/download/vbmeta-a12s
-  DEFAULT_BRANCH: vmuru-evo-perf
+  DEFAULT_BRANCH: pixelos-17.0
 
 jobs:
   plan:
@@ -640,7 +640,7 @@ jobs:
                 "organization": "a12s-dev",
                 "license": "GPL-2.0-only",
                 "url": "https://github.com/a12s-dev/vmuru",
-                "notes": "Branch vmuru-evo-perf; SuSFS unmount documentation and AnyKernel3 CI packaging"
+                "notes": "Branch pixelos-17.0; SuSFS unmount documentation and AnyKernel3 CI packaging"
               },
               {
                 "category": "Kernel",
