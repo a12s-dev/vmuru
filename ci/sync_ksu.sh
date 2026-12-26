@@ -59,6 +59,27 @@ s = s.replace(needle, pin + needle, 1)
 open(path, "w").write(s)
 PY
 
+# cap reported KERNEL_SU_UAPI_VERSION to latest stable Manager release so released APKs do not reject the kernel
+mgr_uapi="${KSU_UAPI_VERSION_OVERRIDE:-}"
+if [[ -z "$mgr_uapi" ]]; then
+  latest_rel="$(curl -fsSL --connect-timeout 10 https://api.github.com/repos/KernelSU-Next/KernelSU-Next/releases/latest 2>/dev/null | jq -r '.tag_name // empty' || true)"
+  if [[ -n "$latest_rel" ]]; then
+    mgr_uapi="$(curl -fsSL --connect-timeout 10 "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/${latest_rel}/uapi/supercall.h" 2>/dev/null       | grep -Eo 'KERNEL_SU_UAPI_VERSION[[:space:]]*=?[[:space:]]*[0-9]+' | grep -Eo '[0-9]+' | head -n 1 || true)"
+  fi
+fi
+mgr_uapi="${mgr_uapi:-5}"
+
+python3 - "${stage_dir}/drivers/kernelsu/include/uapi/supercall.h" "$mgr_uapi" << 'PY_UAPI'
+import re, sys
+path, target = sys.argv[1], int(sys.argv[2])
+s = open(path).read()
+m = re.search(r'^#define\s+KERNEL_SU_UAPI_VERSION\s+(\d+)', s, re.M)
+if m and int(m.group(1)) > target:
+    s = re.sub(r'^(#define\s+KERNEL_SU_UAPI_VERSION\s+)\d+', rf'\g<1>{target}', s, count=1, flags=re.M)
+    open(path, "w").write(s)
+    print(f"Capped KERNEL_SU_UAPI_VERSION {m.group(1)} -> {target} to match latest released Manager")
+PY_UAPI
+
 rm -rf drivers/kernelsu
 mv "${stage_dir}/drivers/kernelsu" drivers/kernelsu
 echo "Synced drivers/kernelsu -> ${KSU_BRANCH} @ ${ksu_sha} (KSU_VERSION=${ksu_version}, tag=${ksu_tag})"
