@@ -771,6 +771,9 @@ int panel_display_on(struct panel_device *panel)
 	state->disp_on = PANEL_DISPLAY_ON;
 	copr_enable(&panel->copr);
 
+	if (panel->panel_bl.bd && panel->panel_bl.bd->props.brightness > 0)
+		panel_update_brightness(panel);
+
 	return 0;
 
 do_exit:
